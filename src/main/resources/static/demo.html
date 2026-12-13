@@ -6,17 +6,17 @@
 <title>WaitClass 동시성 시연</title>
 <link rel="stylesheet" href="common.css">
 <style>
-  body { background: #e6eaef; }
+  body { background: var(--bg); }
   .top { background: var(--ink); color: #fff; display: flex; align-items: center; gap: 16px; padding: 14px 28px; flex-wrap: wrap; }
   .top b { font-size: 18px; letter-spacing: -0.3px; }
   .top .sub { color: #a9b4c6; font-size: 13px; }
-  .top a { color: #a9b4c6; font-size: 13px; margin-left: auto; text-decoration: none; border: 1px solid #3a4865; padding: 6px 12px; border-radius: 8px; }
+  .top a { color: #a9b4c6; font-size: 13px; margin-left: auto; text-decoration: none; border: 1px solid #3a4865; padding: 6px 12px; border-radius: 2px; }
   .top a:hover { color: #fff; border-color: #6b7a96; }
   .cfg { display: flex; gap: 6px; flex-wrap: wrap; }
   .pw { color: #a9b4c6; font-size: 12px; display: flex; align-items: center; gap: 6px; }
   .pw input { width: 100px; padding: 5px 8px; font-size: 12px; background: #24324d; border-color: #3a4865; color: #fff; }
-  .pill { font-size: 12px; padding: 3px 10px; border-radius: 99px; font-weight: 600; background: #2c3a55; color: #d7deea; }
-  .pill.good { background: #134e4a; color: #a7e3dc; }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 2px; font-weight: 600; background: #2c3a55; color: #d7deea; }
+  .pill.good { background: #2b4a7a; color: #dbe6f6; }
   .pill.bad { background: #5c1d19; color: #f6c3bd; }
 
   .stage { max-width: 1280px; margin: 0 auto; padding: 22px 28px 60px; display: grid; grid-template-columns: 430px minmax(0, 1fr); gap: 22px; align-items: start; }
@@ -35,18 +35,18 @@
   .room-count.full b { color: var(--crimson); }
   .board { margin: 16px 0 6px; padding: 10px 0 4px; border-top: 3px solid var(--ink); text-align: center; font-size: 11px; color: var(--ink-3); }
   .seatmap { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
-  .seat { aspect-ratio: 1; border-radius: 5px 5px 3px 3px; background: var(--seat-empty); position: relative; transition: background .35s, transform .35s; }
+  .seat { aspect-ratio: 1; border-radius: 2px; background: var(--seat-empty); position: relative; transition: background .35s, transform .35s; }
   .seat.taken { background: var(--teal); }
-  .seat.fresh { background: #18a39a; transform: scale(1.12); }
+  .seat.fresh { background: #6d93cf; transform: scale(1.12); }
   .seat.left { background: #f2c1bb; }
   .legend { display: flex; gap: 14px; margin-top: 12px; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; }
   .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
   .queue-h { display: flex; justify-content: space-between; margin: 20px 0 8px; font-size: 13px; font-weight: 600; }
   .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 34px; }
-  .q { display: flex; align-items: center; gap: 6px; background: var(--amber-soft); color: var(--amber); border-radius: 7px; padding: 5px 9px; font-size: 12px; }
+  .q { display: flex; align-items: center; gap: 6px; background: var(--amber-soft); color: var(--amber); border-radius: 2px; padding: 5px 9px; font-size: 12px; }
   .q b { font-size: 13px; }
   .q.new { outline: 2px solid var(--amber); }
-  .integrity { margin-top: 18px; padding: 10px 12px; border-radius: 8px; font-size: 12px; display: flex; justify-content: space-between; }
+  .integrity { margin-top: 18px; padding: 10px 12px; border-radius: 2px; font-size: 12px; display: flex; justify-content: space-between; }
   .integrity.ok { background: var(--teal-soft); color: var(--teal); }
   .integrity.bad { background: var(--crimson-soft); color: var(--crimson); }
   .events { margin-top: 18px; }
@@ -59,7 +59,7 @@
 
   /* 시나리오 */
   .scenarios { display: grid; gap: 10px; }
-  .sc { border: 1px solid var(--line); border-radius: 9px; padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; }
+  .sc { border: 1px solid var(--line); border-radius: 2px; padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; }
   .sc.active { border-color: var(--teal); box-shadow: inset 3px 0 0 var(--teal); }
   .sc .t { font-weight: 700; }
   .sc .t small { font-weight: 500; color: var(--ink-3); margin-left: 6px; }
@@ -75,15 +75,15 @@
   .lane { display: grid; grid-template-columns: 150px 1fr; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
   .lane .who { font-size: 12px; color: var(--ink-2); }
   .lane .who b { display: block; color: var(--ink); font-size: 13px; }
-  .track { position: relative; height: 34px; background: #f3f5f8; border-radius: 7px; overflow: hidden; }
-  .bar { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 7px; display: flex; align-items: center; padding: 0 10px; color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; width: 0; transition: width .3s ease-out; }
+  .track { position: relative; height: 34px; background: #f3f5f8; border-radius: 2px; overflow: hidden; }
+  .bar { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 2px; display: flex; align-items: center; padding: 0 10px; color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; width: 0; transition: width .3s ease-out; }
   .bar.ok { background: var(--teal); } .bar.wait { background: var(--amber); } .bar.info { background: var(--navy); } .bar.err { background: var(--crimson); } .bar.run { background: #9aa6b8; }
   .lane .detail { grid-column: 2; font-size: 12px; color: var(--ink-2); margin-top: -4px; }
-  .retry { background: rgba(255,255,255,.25); border-radius: 5px; padding: 1px 6px; margin-left: 8px; font-weight: 500; }
+  .retry { background: rgba(255,255,255,.25); border-radius: 2px; padding: 1px 6px; margin-left: 8px; font-weight: 500; }
   .axis { display: grid; grid-template-columns: 150px 1fr; gap: 14px; font-size: 11px; color: var(--ink-3); }
   .axis div:last-child { display: flex; justify-content: space-between; }
-  .conclusion { margin-top: 14px; padding: 14px 16px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 14px; line-height: 1.6; }
-  .conclusion b { color: #9ee6dd; }
+  .conclusion { margin-top: 14px; padding: 14px 16px; border-radius: 2px; background: var(--ink); color: #fff; font-size: 14px; line-height: 1.6; }
+  .conclusion b { color: #a9c4ee; }
   .conclusion b.bad { color: #ffb4ab; }
 </style>
 </head>
@@ -91,7 +91,7 @@
 <header class="top">
   <b>동시성 시연</b><span class="sub">두 요청을 같은 순간에 보내고 DB가 어떻게 처리하는지 봅니다</span>
   <div class="cfg" id="cfg"></div>
-  <label class="pw">시연 학생 비밀번호 <input id="demoPw" type="password" value="pass1234"></label>
+  <label class="pw">시연 학생 비밀번호 <input id="demoPw" type="password" placeholder="입력" autocomplete="off"></label>
   <a href="/">수강신청 화면으로</a>
 </header>
 
@@ -184,6 +184,7 @@ function needAdmin(status) {
 const tokens = new Map();
 async function tokenFor(st) {
   if (tokens.has(st)) return tokens.get(st);
+  if (!$('demoPw').value) { $('demoPw').focus(); throw new Error('상단의 시연 학생 비밀번호를 먼저 입력하세요.'); }
   const { ok, data } = await api('POST', '/api/auth/login', { role: 'STUDENT', loginId: String(st), password: $('demoPw').value });
   if (!ok) throw new Error(`학생 ${st} 로그인 실패: ${data.message || ''}`);
   tokens.set(st, data.token);
@@ -237,7 +238,7 @@ async function loadRoom(sectionId) {
     </div>
     <div class="board">강의실 앞</div>
     <div class="seatmap">${seats}</div>
-    <div class="legend"><span><i style="background:var(--teal)"></i>확정</span><span><i style="background:#18a39a"></i>방금 채워짐</span><span><i style="background:var(--seat-empty)"></i>빈자리</span></div>
+    <div class="legend"><span><i style="background:var(--teal)"></i>확정</span><span><i style="background:#6d93cf"></i>방금 채워짐</span><span><i style="background:var(--seat-empty)"></i>빈자리</span></div>
     <div class="queue-h"><span>대기열</span><span class="muted num">${data.waitlist.length}명</span></div>
     <div class="queue">${queue}</div>
     <div class="integrity ${consistent ? 'ok' : 'bad'}"><span>저장된 인원 ${data.enrolledCount} · 실제 수강 행 ${data.enrolledRows}</span><b>${consistent ? '일치' : '불일치'}</b></div>
@@ -268,7 +269,7 @@ function describe(r) {
 }
 
 function setBusy(on) { document.querySelectorAll('.stage button').forEach(b => b.disabled = on); }
-async function busy(fn) { setBusy(true); try { await fn(); } finally { setBusy(false); } }
+async function busy(fn) { setBusy(true); try { await fn(); } catch (e) { toast(e.message, true); } finally { setBusy(false); } }
 
 async function runPair(scId, labelA, fa, labelB, fb, roomId, conclude, prelogin) {
   document.querySelectorAll('.sc').forEach(e => e.classList.toggle('active', e.id === scId));

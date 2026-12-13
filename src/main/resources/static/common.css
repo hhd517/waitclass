@@ -1,58 +1,61 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap');
+@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
 
+/* 학사 포털 톤: 남색 기본, 대기는 황토, 마감·오류는 적색. 모서리는 거의 각지게 */
 :root {
-  --bg: #eceff3;
+  --bg: #f1f2f4;
   --surface: #ffffff;
-  --ink: #172033;
-  --ink-2: #4a5568;
-  --ink-3: #8a94a6;
-  --line: #dde2e9;
-  --teal: #0f6e6e;      /* 확정 */
-  --teal-soft: #e3f1f0;
-  --amber: #b86e0a;     /* 대기 */
-  --amber-soft: #fbf0df;
-  --crimson: #b3261e;   /* 거절·마감 */
-  --crimson-soft: #fbe9e7;
-  --navy: #22324f;      /* 정보 */
-  --navy-soft: #e7ecf5;
-  --seat-empty: #d5dbe3;
-  --radius: 10px;
-  --font: 'IBM Plex Sans KR', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --ink: #1c2230;
+  --ink-2: #464d5c;
+  --ink-3: #7b8292;
+  --line: #cfd3da;
+  --line-2: #e3e6ea;
+  --head: #e9ebef;        /* 표 머리글 */
+  --teal: #234b86;        /* 확정·기본 버튼 (이름은 기존 화면과 호환되도록 유지) */
+  --teal-soft: #e6edf7;
+  --amber: #9a6200;       /* 대기 */
+  --amber-soft: #f7efdc;
+  --crimson: #b42318;     /* 마감·거절 */
+  --crimson-soft: #fbeae8;
+  --navy: #1c2230;
+  --navy-soft: #e6e9ef;
+  --seat-empty: #d6dae1;
+  --radius: 3px;
+  --font: 'Pretendard', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { font-family: var(--font); background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.5; }
+body { font-family: var(--font); background: var(--bg); color: var(--ink); font-size: 13px; line-height: 1.5; }
 button, input, select { font-family: inherit; font-size: 13px; }
-:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
 .num { font-variant-numeric: tabular-nums; }
 .muted { color: var(--ink-3); }
 .hidden { display: none !important; }
 
 input, select {
-  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink);
+  height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 2px; background: #fff; color: var(--ink);
 }
-input:focus, select:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px var(--teal-soft); }
+input:focus, select:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 2px var(--teal-soft); }
 
 .btn {
-  padding: 8px 14px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; font-weight: 600;
-  background: var(--teal); color: #fff; white-space: nowrap;
+  height: 30px; padding: 0 12px; border: 1px solid var(--teal); border-radius: 2px; cursor: pointer; font-weight: 600;
+  background: var(--teal); color: #fff; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
 }
-.btn:hover { background: #0b5c5c; }
-.btn.ghost { background: transparent; color: var(--ink-2); border-color: var(--line); }
-.btn.ghost:hover { background: #f5f7fa; }
-.btn.wait { background: var(--amber); }
-.btn.wait:hover { background: #9a5b07; }
-.btn.danger { background: transparent; color: var(--crimson); border-color: #efc7c3; }
+.btn:hover { background: #1a3a6a; border-color: #1a3a6a; }
+.btn.ghost { background: #fff; color: var(--ink-2); border-color: var(--line); font-weight: 500; }
+.btn.ghost:hover { background: #f5f6f8; }
+.btn.wait { background: #fff; color: var(--amber); border-color: #d9b56b; }
+.btn.wait:hover { background: var(--amber-soft); }
+.btn.danger { background: #fff; color: var(--crimson); border-color: #e3aaa4; font-weight: 500; }
 .btn.danger:hover { background: var(--crimson-soft); }
 .btn:disabled { opacity: .45; cursor: wait; }
 
 #toast {
-  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0;
-  background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 10px; font-size: 13px; max-width: 90vw;
-  transition: opacity .2s, transform .2s; pointer-events: none; z-index: 10;
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); opacity: 0;
+  background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 2px; font-size: 13px; max-width: 90vw;
+  transition: opacity .15s; pointer-events: none; z-index: 10; border-left: 4px solid #6d93cf;
 }
-#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-#toast.err { background: var(--crimson); }
+#toast.show { opacity: 1; }
+#toast.err { border-left-color: #f0857b; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
