@@ -69,6 +69,10 @@
   .tag.direct { color: var(--ink-2); border-color: var(--line); }
   .tag.promo { color: var(--teal); border-color: #9fb5d8; background: var(--teal-soft); }
   .rank { font-weight: 700; color: var(--amber); }
+  .state { display: inline-block; min-width: 64px; font-size: 12px; font-weight: 600; line-height: 24px; padding: 0 8px; border: 1px solid; border-radius: 2px; }
+  .state.done { color: var(--teal); border-color: #9fb5d8; background: var(--teal-soft); }
+  .state.waiting { color: var(--amber); border-color: #d9b56b; background: var(--amber-soft); }
+  tbody tr.mine td { background: #f5f8fd; }
   .empty { color: var(--ink-3); padding: 18px 8px !important; text-align: center; }
 
   .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; color: var(--ink-2); font-size: 12px; }
@@ -248,6 +252,7 @@
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let page = 0, toastTimer;
+let mineEnrolled = new Set(), mineWaiting = new Map();   // 내 신청 분반, 대기 분반(순번)
 const SEM = '2026-1';
 
 function toast(msg, isErr) {
@@ -320,10 +325,11 @@ async function search(p) {
   if (!data.items.length) { $('catalog').innerHTML = '<tr><td colspan="12" class="empty">조건에 맞는 분반이 없습니다. 조회 조건을 바꿔 보세요.</td></tr>'; $('pager').innerHTML = ''; return; }
   $('catalog').innerHTML = data.items.map(s => {
     const full = s.remaining === 0, waiting = s.waitCount > 0;
-    const btn = full || waiting
-      ? `<button class="btn wait" onclick="enroll(${s.sectionId})">대기 신청</button>`
+    const btn = mineEnrolled.has(s.sectionId) ? '<span class="state done">신청 완료</span>'
+      : mineWaiting.has(s.sectionId) ? `<span class="state waiting">대기 ${mineWaiting.get(s.sectionId)}번</span>`
+      : full || waiting ? `<button class="btn wait" onclick="enroll(${s.sectionId})">대기 신청</button>`
       : `<button class="btn" onclick="enroll(${s.sectionId})">신청</button>`;
-    return `<tr>
+    return `<tr class="${mineEnrolled.has(s.sectionId) ? 'mine' : ''}">
       <td class="num">${esc(s.courseCode)}</td><td class="num">${s.sectionNo}</td>
       <td class="title">${esc(s.title)}</td><td class="num">${s.credits}</td>
       <td>${esc(s.professor)}</td><td>${esc(s.deptName)}</td>
@@ -344,30 +350,32 @@ async function enroll(sectionId) {
   const { ok, data } = await api('POST', '/api/enrollments', { studentId: session.studentId, sectionId });
   if (ok) toast(data.result === 'ENROLLED' ? `신청했습니다. (${data.enrolledCount}/${data.capacity})` : `대기 ${data.position}번으로 등록했습니다.`);
   else toast(data.message || '신청하지 못했습니다.', true);
-  search(page); loadStatus();
+  await loadStatus(); search(page);
 }
 async function cancel(sectionId) {
   const { ok, data } = await api('DELETE', `/api/enrollments/${sectionId}/${session.studentId}`);
   if (ok) toast(data.promoted ? '취소했습니다. 빈자리는 대기 1순위 학생에게 자동으로 넘어갔습니다.' : '취소했습니다.');
   else toast(data.message || '취소하지 못했습니다.', true);
-  search(page); loadStatus();
+  await loadStatus(); search(page);
 }
 async function cancelWait(sectionId) {
   const { ok, data } = await api('DELETE', `/api/waitlist/${sectionId}/${session.studentId}`);
   toast(ok ? '대기를 취소했습니다.' : (data.message || '대기를 취소하지 못했습니다.'), !ok);
-  search(page); loadStatus();
+  await loadStatus(); search(page);
 }
 async function changeSection() {
   const body = { studentId: session.studentId, fromSectionId: Number($('chFrom').value), toSectionId: Number($('chTo').value) };
   const { ok, data } = await api('POST', '/api/enrollments/change', body);
   toast(ok ? `분반 ${data.fromSectionId}에서 ${data.toSectionId}로 변경했습니다.` : (data.message || '변경하지 못했습니다.'), !ok);
-  search(page); loadStatus();
+  await loadStatus(); search(page);
 }
 
 /* ---------- 내 수강 ---------- */
 async function loadStatus() {
   const { ok, data } = await api('GET', `/api/students/${session.studentId}/status?semester=${SEM}`);
   if (!ok) return;
+  mineEnrolled = new Set(data.enrollments.map(e => e.sectionId));
+  mineWaiting = new Map(data.waitlist.map(w => [w.sectionId, w.position]));
   $('credits').textContent = data.totalCredits;
   $('enrollCount').textContent = data.enrollments.length;
   $('waitCount').textContent = data.waitlist.length;
@@ -384,7 +392,7 @@ async function loadStatus() {
       <td><button class="btn danger" onclick="cancelWait(${w.sectionId})">대기 취소</button></td></tr>`).join('')
     : '<tr><td colspan="5" class="empty">대기 중인 분반이 없습니다.</td></tr>';
 }
-function refreshAll() { search(0); loadStatus(); }
+async function refreshAll() { await loadStatus(); search(0); }
 
 /* ---------- 관리자 ---------- */
 function out(cols, rows) {
