@@ -1,0 +1,25 @@
+WaitClass 테스트 실행: 2026-12-13 06:34:20 / PostgreSQL 16.14
+TEST-01  PASS 5건 반환, 전체 102건 (QRY-02 직접 실행 102건), 잔여석 0인 분반 0건
+TEST-02  PASS ENROLLED, 인원 28→29, 이력 ENROLL
+TEST-03  PASS 확정 1건·대기 1건 ("retries":1), 인원/수강행/대기행 = 30/30/1, 정합성 점검 0행
+TEST-04  PASS 취소 응답 promoted=true, DB 확인: 기존 대기자 2026002932 자동 승급(PROMOTED), 신규 2026002933은 대기 1번
+TEST-05  PASS 같은 분반 재신청 DUPLICATE_ENROLLMENT, 같은 과목 다른 분반 DUPLICATE_ENROLLMENT, psql 직접 INSERT는 23505 uq_enroll_course 위반
+TEST-06  PASS READ COMMITTED: 15→21학점(이상 현상 재현) / SERIALIZABLE: 1건 확정·1건 학점 초과 거절 → 18학점, QRY-24 0행
+TEST-07  PASS 분반 19: 2026000038 취소 → 응답 promoted=true(다른 학생 학번 미포함), DB 확인 2026000455 자동 승급, 인원 20 유지, 이력 CANCEL,PROMOTE, 남은 대기 1순위 2026000586 순번 1
+TEST-08  PASS 1순위 2026000455(학점 상한 도달) PROMOTE_SKIP 후 제외, 다음 순위 2026000586 승급
+TEST-09  PASS HTTP 500, 인원/수강행/대기행/이력행 호출 전 22/22/5/60000 → 후 22/22/5/60000 (변경 없음)
+TEST-10  PASS 커밋 전 kill -9: 22/22/5/60000 → 22/22/5/60000 (자동 롤백), 정합성 점검 0행
+TEST-11  PASS 분반 19 동시 취소 2건 → 서로 다른 대기자 2026000455 2026000586 승급, 인원 20/20
+TEST-12  PASS 잠금 순서 미고정: DEADLOCK(40P01) 1건 / 순서 고정(QRY-17): CHANGED 2건, 최종 2026002960@304,2026002961@4
+TEST-13  PASS 정원 -1: 400 CHECK_VIOLATION / 정원 축소: 400 INVALID_CAPACITY / 없는 분반: 404 SECTION_NOT_FOUND / psql 직접 UPDATE: ck_section_count 위반, 분반 수 601 그대로
+TEST-14  PASS 분반 24 정원 23→25, "promoted":[2026000540,2026000671], 인원 25/25
+TEST-15  PASS 이력 560002행: 인덱스 있음 Bitmap Index Scan 7.333 ms / 인덱스 없음 Seq Scan 28.493 ms
+TEST-16  PASS 검색어 인젝션 문자열 → 0건(문자열로 처리) / 로그인 아이디 인젝션 → 401 INVALID_CREDENTIALS
+TEST-17  PASS 분반 50 대기 2순위 2026001113 취소 → WAIT_CANCELED, 이력 WAIT_CANCEL, 3순위였던 2026001244 순번 2
+TEST-18  PASS 틀린 비밀번호 401 INVALID_CREDENTIALS / 올바른 비밀번호 200 STUDENT / 학생 3000명 모두 BCrypt 해시 저장, 평문 일치 0건
+TEST-19  PASS 남의 학번으로 신청 403 FORBIDDEN / 남의 현황 조회 403 / 토큰 없이 신청 401 UNAUTHORIZED
+TEST-20  PASS 학생이 관리자 API 403 / 관리자가 관리자 API 200 / 관리자가 학생 API 403
+TEST-21  PASS 로그아웃한 토큰 401 UNAUTHORIZED / 유효 시간(2초) 지난 토큰 401 TOKEN_EXPIRED
+TEST-22  PASS 학생 토큰으로 관리자 API 경로 변형 8종 → 403 403 403 404 404 404 404 404 (200 없음), 인코딩 경로로 정원 변경 403·정원 30 유지 / 분반 상세: 토큰 없음 401, 학생 403, 관리자 200, 예전 공개 주소 404 / 공개 검색 응답의 학번 0건
+TEST-23  PASS 유효 시간 1초 토큰 3개 발급, 사용하지 않고 4초 대기 → 서버가 만료 토큰 3개 자동 삭제, 남은 토큰 0개
+합계: PASS 23 / FAIL 0  (결과 파일: results/test-results.txt)

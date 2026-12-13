@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaitClass 동시성 시연</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  body { background: #e6eaef; }
+  .top { background: var(--ink); color: #fff; display: flex; align-items: center; gap: 16px; padding: 14px 28px; flex-wrap: wrap; }
+  .top b { font-size: 18px; letter-spacing: -0.3px; }
+  .top .sub { color: #a9b4c6; font-size: 13px; }
+  .top a { color: #a9b4c6; font-size: 13px; margin-left: auto; text-decoration: none; border: 1px solid #3a4865; padding: 6px 12px; border-radius: 8px; }
+  .top a:hover { color: #fff; border-color: #6b7a96; }
+  .cfg { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pw { color: #a9b4c6; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  .pw input { width: 100px; padding: 5px 8px; font-size: 12px; background: #24324d; border-color: #3a4865; color: #fff; }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 99px; font-weight: 600; background: #2c3a55; color: #d7deea; }
+  .pill.good { background: #134e4a; color: #a7e3dc; }
+  .pill.bad { background: #5c1d19; color: #f6c3bd; }
+
+  .stage { max-width: 1280px; margin: 0 auto; padding: 22px 28px 60px; display: grid; grid-template-columns: 430px minmax(0, 1fr); gap: 22px; align-items: start; }
+  @media (max-width: 1000px) { .stage { grid-template-columns: 1fr; padding: 16px; } .top { padding: 12px 16px; } .top a { margin-left: 0; } }
+  @media (max-width: 600px) { .lane, .axis { grid-template-columns: 1fr; } .lane .detail { grid-column: 1; } .sc .go { grid-row: auto; grid-column: 1 / -1; } }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+  h2 { font-size: 15px; margin: 0 0 14px; }
+
+  /* 좌석 배치도: 이 화면의 중심 */
+  .room-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+  .room-title { font-weight: 700; font-size: 16px; }
+  .room-sub { color: var(--ink-3); font-size: 12px; }
+  .room-count { text-align: right; }
+  .room-count b { font-size: 40px; letter-spacing: -1.5px; line-height: 1; }
+  .room-count span { color: var(--ink-3); font-size: 15px; }
+  .room-count.full b { color: var(--crimson); }
+  .board { margin: 16px 0 6px; padding: 10px 0 4px; border-top: 3px solid var(--ink); text-align: center; font-size: 11px; color: var(--ink-3); }
+  .seatmap { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
+  .seat { aspect-ratio: 1; border-radius: 5px 5px 3px 3px; background: var(--seat-empty); position: relative; transition: background .35s, transform .35s; }
+  .seat.taken { background: var(--teal); }
+  .seat.fresh { background: #18a39a; transform: scale(1.12); }
+  .seat.left { background: #f2c1bb; }
+  .legend { display: flex; gap: 14px; margin-top: 12px; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .queue-h { display: flex; justify-content: space-between; margin: 20px 0 8px; font-size: 13px; font-weight: 600; }
+  .queue { display: flex; gap: 6px; flex-wrap: wrap; min-height: 34px; }
+  .q { display: flex; align-items: center; gap: 6px; background: var(--amber-soft); color: var(--amber); border-radius: 7px; padding: 5px 9px; font-size: 12px; }
+  .q b { font-size: 13px; }
+  .q.new { outline: 2px solid var(--amber); }
+  .integrity { margin-top: 18px; padding: 10px 12px; border-radius: 8px; font-size: 12px; display: flex; justify-content: space-between; }
+  .integrity.ok { background: var(--teal-soft); color: var(--teal); }
+  .integrity.bad { background: var(--crimson-soft); color: var(--crimson); }
+  .events { margin-top: 18px; }
+  .events h3 { font-size: 13px; margin: 0 0 6px; }
+  .ev { display: grid; grid-template-columns: 74px 1fr auto; gap: 8px; font-size: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .ev .k { font-weight: 600; }
+  .ev .k.PROMOTE { color: var(--teal); } .ev .k.WAITLIST { color: var(--amber); } .ev .k.CANCEL, .ev .k.PROMOTE_SKIP { color: var(--crimson); }
+  .loadrow { display: flex; gap: 8px; margin-bottom: 4px; }
+  .loadrow input { width: 110px; }
+
+  /* 시나리오 */
+  .scenarios { display: grid; gap: 10px; }
+  .sc { border: 1px solid var(--line); border-radius: 9px; padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; }
+  .sc.active { border-color: var(--teal); box-shadow: inset 3px 0 0 var(--teal); }
+  .sc .t { font-weight: 700; }
+  .sc .t small { font-weight: 500; color: var(--ink-3); margin-left: 6px; }
+  .sc .d { grid-column: 1 / -1; color: var(--ink-2); font-size: 12.5px; }
+  .sc .f { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--ink-3); }
+  .sc .f input { width: 108px; padding: 6px 8px; font-size: 12px; }
+  .sc .f input.s { width: 64px; }
+  .sc .go { grid-row: 1; grid-column: 2; display: flex; gap: 6px; }
+
+  /* 결과: 두 요청의 레인 */
+  .lanes { margin-top: 20px; }
+  .lanes h2 { display: flex; justify-content: space-between; }
+  .lane { display: grid; grid-template-columns: 150px 1fr; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+  .lane .who { font-size: 12px; color: var(--ink-2); }
+  .lane .who b { display: block; color: var(--ink); font-size: 13px; }
+  .track { position: relative; height: 34px; background: #f3f5f8; border-radius: 7px; overflow: hidden; }
+  .bar { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 7px; display: flex; align-items: center; padding: 0 10px; color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; width: 0; transition: width .3s ease-out; }
+  .bar.ok { background: var(--teal); } .bar.wait { background: var(--amber); } .bar.info { background: var(--navy); } .bar.err { background: var(--crimson); } .bar.run { background: #9aa6b8; }
+  .lane .detail { grid-column: 2; font-size: 12px; color: var(--ink-2); margin-top: -4px; }
+  .retry { background: rgba(255,255,255,.25); border-radius: 5px; padding: 1px 6px; margin-left: 8px; font-weight: 500; }
+  .axis { display: grid; grid-template-columns: 150px 1fr; gap: 14px; font-size: 11px; color: var(--ink-3); }
+  .axis div:last-child { display: flex; justify-content: space-between; }
+  .conclusion { margin-top: 14px; padding: 14px 16px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 14px; line-height: 1.6; }
+  .conclusion b { color: #9ee6dd; }
+  .conclusion b.bad { color: #ffb4ab; }
+</style>
+</head>
+<body>
+<header class="top">
+  <b>동시성 시연</b><span class="sub">두 요청을 같은 순간에 보내고 DB가 어떻게 처리하는지 봅니다</span>
+  <div class="cfg" id="cfg"></div>
+  <label class="pw">시연 학생 비밀번호 <input id="demoPw" type="password" value="pass1234"></label>
+  <a href="/">수강신청 화면으로</a>
+</header>
+
+<div class="stage">
+  <!-- 좌석 배치도 -->
+  <section class="panel">
+    <div class="loadrow"><input id="dSec" type="number" value="601" aria-label="분반 ID"><button class="btn ghost" onclick="loadRoom()">분반 보기</button></div>
+    <div id="room"><p class="muted">분반을 불러오는 중입니다.</p></div>
+  </section>
+
+  <!-- 시나리오와 결과 -->
+  <section>
+    <div class="panel">
+      <h2>시나리오</h2>
+      <div class="scenarios">
+        <div class="sc" id="sc1">
+          <div class="t">마지막 자리 동시 신청<small>TEST-03</small></div>
+          <div class="go"><button class="btn" onclick="scn1()">실행</button></div>
+          <div class="d">빈자리가 하나뿐인 분반에 두 학생이 동시에 신청합니다. 한 명만 확정되고, 늦은 쪽은 재시도 후 대기열로 갑니다.</div>
+          <div class="f">분반 <input class="s" id="s1sec" value="601"> 학생 <input id="s1a" value="2026002931"> <input id="s1b" value="2026002932"></div>
+        </div>
+        <div class="sc" id="sc2">
+          <div class="t">취소와 신규 신청이 동시에<small>TEST-04</small></div>
+          <div class="go"><button class="btn" onclick="scn2()">실행</button></div>
+          <div class="d">정원이 찬 분반에서 한 명이 취소하는 순간 새 학생이 신청합니다. 빈자리는 기존 대기 1순위에게 가고, 새 학생은 줄을 섭니다.</div>
+          <div class="f">분반 <input class="s" id="s2sec" value="601"> 취소 <input id="s2a" value="2026002901"> 신규 <input id="s2b" value="2026002933"></div>
+        </div>
+        <div class="sc" id="sc3">
+          <div class="t">두 명이 동시에 취소<small>TEST-11</small></div>
+          <div class="go"><button class="btn" onclick="scn3()">실행</button></div>
+          <div class="d">대기자가 있는 분반에서 두 명이 동시에 취소합니다. 같은 대기자가 두 번 승급되지 않고 1·2순위가 한 번씩 올라갑니다.</div>
+          <div class="f">분반 <input class="s" id="s3sec" value="19"> 학생 <input id="s3a" value="2026000038"> <input id="s3b" value="2026000074"></div>
+        </div>
+        <div class="sc" id="sc4">
+          <div class="t">한 학생이 두 분반에 동시 신청<small>TEST-06</small></div>
+          <div class="go"><button class="btn ghost" onclick="prep15()">15학점 준비</button><button class="btn" onclick="scn4()">실행</button></div>
+          <div class="d">15학점인 학생이 3학점 분반 두 개를 동시에 신청합니다. 행 잠금으로는 못 막는 write skew입니다. READ COMMITTED면 21학점, SERIALIZABLE이면 18학점에서 멈춥니다.</div>
+          <div class="f">학생 <input id="s4st" value="2026002940"> 분반 <input class="s" id="s4a" value="14"> <input class="s" id="s4b" value="20"></div>
+        </div>
+        <div class="sc" id="sc5">
+          <div class="t">두 학생이 분반을 맞바꿈<small>TEST-12</small></div>
+          <div class="go"><button class="btn ghost" onclick="prepSwap()">준비</button><button class="btn" onclick="scn5()">실행</button></div>
+          <div class="d">X는 A→B, Y는 B→A로 동시에 옮깁니다. 잠금 순서를 고정하지 않으면 서로를 기다리다 교착 상태(40P01)가 되고, 고정하면 둘 다 성공합니다.</div>
+          <div class="f">분반 A <input class="s" id="s5a" value="4"> B <input class="s" id="s5b" value="304"> X <input id="s5x" value="2026002960"> Y <input id="s5y" value="2026002961"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel lanes">
+      <h2><span>두 요청의 처리 결과</span><span class="muted num" id="elapsed"></span></h2>
+      <div class="lane"><div class="who" id="wA">요청 1<b>대기 중</b></div><div class="track"><div class="bar" id="bA"></div></div><div class="detail" id="dA"></div></div>
+      <div class="lane"><div class="who" id="wB">요청 2<b>대기 중</b></div><div class="track"><div class="bar" id="bB"></div></div><div class="detail" id="dB"></div></div>
+      <div class="axis"><div></div><div><span>요청 전송 0초</span><span id="axisMax"></span></div></div>
+      <div class="conclusion hidden" id="conclusion"></div>
+    </div>
+  </section>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const v = id => Number($(id).value);
+let toastTimer, lastRoom = null;
+
+function toast(msg, isErr) {
+  const t = $('toast'); t.textContent = msg; t.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', 3200);
+}
+async function api(method, url, body, token) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  try {
+    const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+  } catch (e) { return { ok: false, data: { message: '서버에 연결할 수 없습니다.' } }; }
+}
+
+/* 분반 상세(대기자 학번·이력)는 관리자만 볼 수 있다. 관리자 화면에서 같은 탭으로 열면 그 로그인을 이어 쓴다 */
+const adminSession = (() => { try { const v = JSON.parse(sessionStorage.getItem('waitclass.session')); return v && v.role === 'ADMIN' ? v : null; } catch (e) { return null; } })();
+function detailReq(sec) { return api('GET', `/api/admin/sections/${sec}/detail`, null, adminSession && adminSession.token); }
+function needAdmin(status) {
+  if (status !== 401 && status !== 403) return false;
+  $('room').innerHTML = `<p class="muted">분반 상세는 관리자만 볼 수 있습니다. <a href="/">관리자로 로그인</a>한 뒤 관리자 화면에서 이 도구를 여세요.</p>`;
+  return true;
+}
+
+/* 시연 도구는 여러 학생을 동시에 다루므로 학생마다 로그인해 토큰을 따로 받는다 (시연용 공통 비밀번호) */
+const tokens = new Map();
+async function tokenFor(st) {
+  if (tokens.has(st)) return tokens.get(st);
+  const { ok, data } = await api('POST', '/api/auth/login', { role: 'STUDENT', loginId: String(st), password: $('demoPw').value });
+  if (!ok) throw new Error(`학생 ${st} 로그인 실패: ${data.message || ''}`);
+  tokens.set(st, data.token);
+  return data.token;
+}
+async function asStudent(st, method, url, body) {
+  let r = await api(method, url, body, await tokenFor(st));
+  if (r.status === 401) { tokens.delete(st); r = await api(method, url, body, await tokenFor(st)); }  // 만료되면 한 번 다시 로그인
+  return r;
+}
+
+/* ---------- 서버 설정 ---------- */
+async function loadConfig() {
+  const { ok, data } = await api('GET', '/api/demo/config');
+  if (!ok) return;
+  const ser = data.isolation === 'SERIALIZABLE';
+  $('cfg').innerHTML =
+    `<span class="pill ${ser ? 'good' : 'bad'}">격리 수준 ${esc(data.isolation)}</span>` +
+    `<span class="pill ${data.unorderedLock ? 'bad' : 'good'}">잠금 순서 ${data.unorderedLock ? '고정 안 함' : '고정'}</span>` +
+    `<span class="pill">요청 지연 ${data.delayMs}ms</span>` +
+    `<span class="pill">재시도 최대 ${data.maxRetries}회</span>` +
+    (data.faultPromote ? `<span class="pill bad">승급 장애 주입</span>` : '');
+}
+
+/* ---------- 좌석 배치도 ---------- */
+const ACT = { ENROLL: '신청', WAITLIST: '대기 등록', CANCEL: '취소', WAIT_CANCEL: '대기 취소', PROMOTE: '자동 승급', PROMOTE_SKIP: '승급 제외', CHANGE: '분반 변경' };
+
+async function loadRoom(sectionId) {
+  if (sectionId) $('dSec').value = sectionId;
+  const { ok, status, data } = await detailReq($('dSec').value);
+  if (needAdmin(status)) return;
+  if (!ok) { $('room').innerHTML = `<p class="muted">${esc(data.message || '분반을 찾을 수 없습니다.')}</p>`; return; }
+  const prev = lastRoom && lastRoom.sectionId === data.sectionId ? lastRoom : null;
+  const full = data.enrolledCount >= data.capacity;
+  const consistent = data.enrolledCount === data.enrolledRows && data.enrolledRows <= data.capacity;
+  const seats = Array.from({ length: data.capacity }, (_, i) => {
+    let cls = i < data.enrolledCount ? 'taken' : '';
+    if (prev && i >= prev.enrolledCount && i < data.enrolledCount) cls = 'taken fresh';
+    if (prev && i < prev.enrolledCount && i >= data.enrolledCount) cls = 'left';
+    return `<div class="seat ${cls}" title="${i + 1}번 좌석"></div>`;
+  }).join('');
+  const prevQ = new Set(prev ? prev.waitlist.map(w => w.studentId) : []);
+  const queue = data.waitlist.length
+    ? data.waitlist.map(w => `<span class="q ${prev && !prevQ.has(w.studentId) ? 'new' : ''}"><b class="num">${w.position}</b><span class="num">${w.studentId}</span></span>`).join('')
+    : '<span class="muted" style="font-size:12px">대기자가 없습니다.</span>';
+  $('room').innerHTML = `
+    <div class="room-head">
+      <div><div class="room-title">${esc(data.title)} ${data.sectionNo}분반</div>
+        <div class="room-sub">${esc(data.courseCode)} · ${data.credits}학점 · ${esc(data.professor)} · 분반 ID ${data.sectionId}</div></div>
+      <div class="room-count ${full ? 'full' : ''}"><b class="num">${data.enrolledCount}</b><span class="num"> / ${data.capacity}</span></div>
+    </div>
+    <div class="board">강의실 앞</div>
+    <div class="seatmap">${seats}</div>
+    <div class="legend"><span><i style="background:var(--teal)"></i>확정</span><span><i style="background:#18a39a"></i>방금 채워짐</span><span><i style="background:var(--seat-empty)"></i>빈자리</span></div>
+    <div class="queue-h"><span>대기열</span><span class="muted num">${data.waitlist.length}명</span></div>
+    <div class="queue">${queue}</div>
+    <div class="integrity ${consistent ? 'ok' : 'bad'}"><span>저장된 인원 ${data.enrolledCount} · 실제 수강 행 ${data.enrolledRows}</span><b>${consistent ? '일치' : '불일치'}</b></div>
+    <div class="events"><h3>최근 처리 이력</h3>${data.recentLogs.map(l => `<div class="ev"><span class="k ${l.action}">${ACT[l.action] || l.action}</span><span class="num">${l.studentId}${l.detail ? ' · ' + esc(l.detail) : ''}</span><span class="muted num">${new Date(l.createdAt).toLocaleTimeString()}</span></div>`).join('') || '<div class="ev"><span class="muted">없음</span></div>'}</div>`;
+  lastRoom = data;
+}
+
+/* ---------- 요청 실행 ---------- */
+const enrollReq = (st, sec) => asStudent(st, 'POST', '/api/enrollments', { studentId: st, sectionId: sec });
+const cancelReq = (st, sec) => asStudent(st, 'DELETE', `/api/enrollments/${sec}/${st}`);
+const changeReq = (st, a, b) => asStudent(st, 'POST', '/api/enrollments/change', { studentId: st, fromSectionId: a, toSectionId: b });
+const statusReq = st => asStudent(st, 'GET', `/api/students/${st}/status`);
+
+function describe(r) {
+  const d = r.data;
+  if (!r.ok) {
+    const map = { DEADLOCK: '교착 상태로 중단', CREDIT_LIMIT_EXCEEDED: '학점 초과로 거절', DUPLICATE_ENROLLMENT: '중복 신청 거절',
+                  SECTION_FULL: '정원 마감으로 거절', SERIALIZATION_FAILURE: '직렬화 실패', ENROLLMENT_NOT_FOUND: '수강 내역 없음' };
+    return { cls: 'err', what: map[d.error] || '오류', more: d.message || '' };
+  }
+  switch (d.result) {
+    case 'ENROLLED':   return { cls: 'ok', what: '확정', more: `인원 ${d.enrolledCount}/${d.capacity}` };
+    case 'WAITLISTED': return { cls: 'wait', what: `대기 ${d.position}번`, more: '자리가 없거나 앞선 대기자가 있어 줄을 섰습니다.' };
+    case 'CANCELED':   return { cls: 'info', what: '취소 완료', more: d.promoted ? '대기 1순위 자동 승급' : '승급할 대기자 없음' };
+    case 'CHANGED':    return { cls: 'ok', what: '변경 완료', more: `분반 ${d.fromSectionId} → ${d.toSectionId}` };
+    default:           return { cls: 'ok', what: '완료', more: '' };
+  }
+}
+
+function setBusy(on) { document.querySelectorAll('.stage button').forEach(b => b.disabled = on); }
+async function busy(fn) { setBusy(true); try { await fn(); } finally { setBusy(false); } }
+
+async function runPair(scId, labelA, fa, labelB, fb, roomId, conclude, prelogin) {
+  document.querySelectorAll('.sc').forEach(e => e.classList.toggle('active', e.id === scId));
+  $('conclusion').classList.add('hidden');
+  for (const [w, b, d, l] of [['wA', 'bA', 'dA', labelA], ['wB', 'bB', 'dB', labelB]]) {
+    $(w).innerHTML = `${esc(l)}<b>처리 중</b>`; $(b).className = 'bar run'; $(b).style.width = '6%'; $(b).textContent = ''; $(d).textContent = '';
+  }
+  if (roomId) await loadRoom(roomId);
+  if (prelogin) { try { await Promise.all(prelogin.map(tokenFor)); } catch (e) { toast(e.message, true); return; } }
+  const t0 = performance.now();
+  const timed = f => f().then(r => ({ ...r, ms: performance.now() - t0 }));
+  const [a, b] = await Promise.all([timed(fa), timed(fb)]);      // 두 요청을 같은 순간에 보낸다
+  const maxMs = Math.max(a.ms, b.ms, 1);
+  $('axisMax').textContent = (maxMs / 1000).toFixed(2) + '초';
+  $('elapsed').textContent = '';
+  for (const [r, w, bar, d, l] of [[a, 'wA', 'bA', 'dA', labelA], [b, 'wB', 'bB', 'dB', labelB]]) {
+    const x = describe(r);
+    $(w).innerHTML = `${esc(l)}<b>${esc(x.what)}</b>`;
+    $(bar).className = 'bar ' + x.cls;
+    $(bar).innerHTML = `${(r.ms / 1000).toFixed(2)}초${r.data.retries ? `<span class="retry">재시도 ${r.data.retries}회</span>` : ''}`;
+    requestAnimationFrame(() => $(bar).style.width = Math.max(18, 100 * r.ms / maxMs) + '%');
+    $(d).textContent = x.more;
+  }
+  if (roomId) await loadRoom(roomId);
+  if (conclude) {
+    const text = await conclude(a, b);
+    if (text) { $('conclusion').innerHTML = text; $('conclusion').classList.remove('hidden'); }
+  }
+}
+
+/* 학생 응답에는 승급된 학생 학번이 없으므로, 누가 승급됐는지는 관리자 분반 상세의 최근 이력(PROMOTE)에서 확인한다 */
+async function promotedIds(sec, n) {
+  const { data } = await detailReq(sec);
+  return (data.recentLogs || []).filter(l => l.action === 'PROMOTE').slice(0, n).map(l => l.studentId);
+}
+
+function scn1() { busy(() => {
+  const sec = v('s1sec'), a = v('s1a'), b = v('s1b');
+  return runPair('sc1', `학생 ${a} 신청`, () => enrollReq(a, sec), `학생 ${b} 신청`, () => enrollReq(b, sec), sec, async () => {
+    const { data } = await detailReq(sec);
+    const over = data.enrolledRows > data.capacity;
+    return `최종 인원 <b class="${over ? 'bad' : ''}">${data.enrolledRows} / ${data.capacity}</b>. ` +
+      (over ? '정원을 넘었습니다.' : '두 요청이 겹쳤지만 정원을 넘지 않았습니다. 늦은 요청은 직렬화 실패 후 재시도에서 마감을 확인하고 대기열로 갔습니다.');
+  }, [a, b]);
+}); }
+function scn2() { busy(() => {
+  const sec = v('s2sec'), a = v('s2a'), b = v('s2b');
+  return runPair('sc2', `학생 ${a} 취소`, () => cancelReq(a, sec), `학생 ${b} 신규 신청`,
+    () => new Promise(r => setTimeout(r, 50)).then(() => enrollReq(b, sec)), sec, async (ra, rb) => {
+      if (!ra.data.promoted) return null;
+      const p = (await promotedIds(sec, 1))[0];
+      return `빈자리는 기존 대기자 <b>${p}</b>에게 갔고, 새로 신청한 ${b} 학생은 ${rb.ok && rb.data.position ? '대기 ' + rb.data.position + '번' : '대기열'}으로 갔습니다. 새치기가 일어나지 않았습니다.`;
+    }, [a, b]);
+}); }
+function scn3() { busy(() => {
+  const sec = v('s3sec'), a = v('s3a'), b = v('s3b');
+  return runPair('sc3', `학생 ${a} 취소`, () => cancelReq(a, sec), `학생 ${b} 취소`, () => cancelReq(b, sec), sec, async (ra, rb) => {
+    if (!ra.data.promoted || !rb.data.promoted) return null;
+    const [pa, pb] = await promotedIds(sec, 2);
+    return pa !== pb ? `서로 다른 대기자 <b>${pa}</b>, <b>${pb}</b>가 한 번씩 승급했습니다. 같은 대기자가 두 번 승급되지 않았습니다.`
+                     : `<b class="bad">같은 대기자가 두 번 승급됐습니다.</b>`;
+  }, [a, b]);
+}); }
+function prep15() { busy(async () => {
+  const st = v('s4st');
+  for (const s of [1, 2, 7, 8, 13]) await enrollReq(st, s);
+  const { data } = await statusReq(st);
+  toast(`학생 ${st}의 현재 학점: ${data.totalCredits}학점`);
+}); }
+function scn4() { busy(() => {
+  const st = v('s4st'), a = v('s4a'), b = v('s4b');
+  return runPair('sc4', `분반 ${a} 신청`, () => enrollReq(st, a), `분반 ${b} 신청`, () => enrollReq(st, b), null, async () => {
+    const [{ data }, cfg] = await Promise.all([statusReq(st), api('GET', '/api/demo/config')]);
+    const over = data.totalCredits > 18;
+    return `격리 수준 ${esc(cfg.data.isolation)}에서 최종 학점은 <b class="${over ? 'bad' : ''}">${data.totalCredits}학점</b>입니다. ` +
+      (over ? '두 트랜잭션이 서로의 신청을 보지 못하고 둘 다 커밋해 최대 18학점을 넘었습니다 (write skew).'
+            : 'PostgreSQL이 두 트랜잭션의 읽기·쓰기 충돌을 감지해 한쪽을 실패시켰고, 재시도에서 학점 초과로 거절됐습니다.');
+  }, [st]);
+}); }
+function prepSwap() { busy(async () => {
+  const A = v('s5a'), B = v('s5b'), X = v('s5x'), Y = v('s5y');
+  const r1 = await enrollReq(X, A), r2 = await enrollReq(Y, B);
+  toast(r1.ok && r2.ok ? `준비 완료: ${X}는 분반 ${A}, ${Y}는 분반 ${B}` : '이미 준비된 상태이거나 신청하지 못했습니다.', !(r1.ok && r2.ok));
+  loadRoom(A);
+}); }
+function scn5() { busy(() => {
+  const A = v('s5a'), B = v('s5b'), X = v('s5x'), Y = v('s5y');
+  return runPair('sc5', `X ${X}: ${A}→${B}`, () => changeReq(X, A, B), `Y ${Y}: ${B}→${A}`, () => changeReq(Y, B, A), A, async (ra, rb) => {
+    const dead = [ra, rb].some(r => r.data.error === 'DEADLOCK');
+    return dead ? '두 요청이 서로 반대 순서로 분반을 잠가 순환 대기에 빠졌고, PostgreSQL이 한쪽을 <b class="bad">교착 상태(40P01)</b>로 중단했습니다.'
+                : '두 요청 모두 분반 ID가 작은 쪽부터 잠가서 교착 상태 없이 <b>둘 다 변경</b>됐습니다.';
+  }, [X, Y]);
+}); }
+
+loadConfig(); loadRoom();
+</script>
+</body>
+</html>

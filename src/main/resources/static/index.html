@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaitClass 수강신청</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .top {
+    background: var(--surface); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 20px; padding: 0 28px; height: 64px; position: sticky; top: 0; z-index: 5;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand b { font-size: 19px; letter-spacing: -0.4px; }
+  .brand span { color: var(--ink-3); font-size: 12px; }
+  .views { display: flex; gap: 2px; margin-left: 18px; }
+  .views button { background: none; border: 0; padding: 21px 12px 19px; color: var(--ink-2); cursor: pointer; border-bottom: 2px solid transparent; font-weight: 500; }
+  .views button.on { color: var(--ink); border-bottom-color: var(--teal); font-weight: 600; }
+  .who { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 13px; }
+  .who input { width: 128px; }
+  .who input.sem { width: 76px; }
+
+  .page { max-width: 1240px; margin: 0 auto; padding: 24px 28px 60px; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+  .views button, .who { white-space: nowrap; }
+  @media (max-width: 980px) { .page, .admin { grid-template-columns: 1fr; padding: 16px; } .top { padding: 0 16px; } .brand span { display: none; } }
+  @media (max-width: 720px) {
+    .top { height: auto; flex-wrap: wrap; padding: 10px 16px 0; gap: 8px 12px; position: static; }
+    .views { margin-left: auto; }
+    .views button { padding: 8px 10px 10px; }
+    .who { order: 3; width: 100%; margin: 0 0 10px; flex-wrap: wrap; }
+    .who input { flex: 1; min-width: 0; }
+    .side { position: static; }
+  }
+
+  h1 { font-size: 22px; letter-spacing: -0.5px; margin: 0 0 4px; }
+  .lead { color: var(--ink-2); margin: 0 0 18px; }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .filters input[type=search] { flex: 1; min-width: 180px; }
+  .filters label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+
+  .catalog { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .course { display: grid; grid-template-columns: 1fr 190px 116px; gap: 16px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .course:last-child { border-bottom: 0; }
+  .course .name { font-weight: 600; font-size: 15px; }
+  .course .meta { color: var(--ink-3); font-size: 12px; margin-top: 2px; }
+  .course .meta em { font-style: normal; color: var(--ink-2); }
+  .seats .count { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-bottom: 5px; }
+  .seats .count b { color: var(--ink); font-size: 13px; }
+  .seats .count.full b { color: var(--crimson); }
+  .strip { height: 8px; border-radius: 99px; background: var(--seat-empty); overflow: hidden; display: flex; }
+  .strip i { display: block; height: 100%; background: var(--teal); }
+  .strip.full i { background: var(--crimson); }
+  .waitnote { font-size: 12px; color: var(--amber); margin-top: 4px; min-height: 18px; }
+  .course .btn { width: 100%; }
+  @media (max-width: 640px) { .course { grid-template-columns: 1fr; } }
+
+  .pager { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--ink-3); font-size: 13px; }
+  .pager div { display: flex; gap: 6px; }
+
+  /* 오른쪽: 내 수강 */
+  .side { position: sticky; top: 88px; display: grid; gap: 16px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .panel h2 { font-size: 15px; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: baseline; }
+  .gauge { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; }
+  .gauge b { font-size: 34px; letter-spacing: -1px; line-height: 1; }
+  .gauge span { color: var(--ink-3); }
+  .gbar { display: grid; grid-template-columns: repeat(18, 1fr); gap: 3px; margin-bottom: 16px; }
+  .gbar i { height: 10px; border-radius: 2px; background: var(--seat-empty); }
+  .gbar i.on { background: var(--teal); }
+  .mine { list-style: none; padding: 0; margin: 0; }
+  .mine li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .mine li:first-child { border-top: 0; }
+  .mine .t { font-weight: 600; }
+  .mine .s { font-size: 12px; color: var(--ink-3); }
+  .mine .tag { font-size: 11px; color: var(--teal); background: var(--teal-soft); padding: 1px 6px; border-radius: 5px; margin-left: 4px; }
+  .mine .pos { font-weight: 700; color: var(--amber); font-size: 18px; margin-right: 8px; }
+  .mine .btn { padding: 5px 10px; font-size: 12px; }
+  .empty { color: var(--ink-3); font-size: 13px; padding: 4px 0; }
+  .change { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+  .change input { width: 100%; }
+
+  /* 로그인 */
+  .login { min-height: calc(100vh - 64px); display: grid; place-items: center; padding: 24px 16px; }
+  .login form { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 28px; display: grid; gap: 14px; }
+  .login h1 { font-size: 21px; }
+  .login label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
+  .login input { width: 100%; padding: 10px 12px; font-size: 14px; }
+  .login .btn { padding: 11px; font-size: 14px; }
+  .roles { display: grid; grid-template-columns: 1fr 1fr; background: #f1f4f7; border-radius: 9px; padding: 3px; }
+  .roles button { border: 0; background: none; padding: 8px; border-radius: 7px; cursor: pointer; color: var(--ink-2); font-weight: 600; }
+  .roles button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(23,32,51,.12); }
+  .login .err { color: var(--crimson); font-size: 13px; min-height: 18px; margin: -4px 0 0; }
+  .login .hint { font-size: 12px; color: var(--ink-3); border-top: 1px solid var(--line); padding-top: 12px; line-height: 1.7; }
+  .who b { color: var(--ink); }
+
+  /* 관리자 */
+  .admin { max-width: 1240px; margin: 0 auto; padding: 24px 28px 60px; display: grid; gap: 18px; }
+  .admin .panel h2 { justify-content: flex-start; gap: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .row input { width: 130px; }
+  .row input.wide { width: 230px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--ink-3); font-weight: 600; }
+  td.r, th.r { text-align: right; }
+  .verdict { margin-top: 12px; padding: 12px 14px; border-radius: 8px; font-weight: 600; }
+  .verdict.ok { background: var(--teal-soft); color: var(--teal); }
+  .verdict.bad { background: var(--crimson-soft); color: var(--crimson); }
+  .tablewrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>WaitClass</b><span>2026학년도 1학기 수강신청</span></div>
+  <nav class="views" id="views"></nav>
+  <div class="who" id="who"></div>
+</header>
+
+<!-- ===================== 로그인 ===================== -->
+<div id="login" class="login hidden">
+  <form onsubmit="doLogin(event)">
+    <h1>로그인</h1>
+    <div class="roles" role="tablist">
+      <button type="button" id="r-student" class="on" onclick="setRole('STUDENT')">학생</button>
+      <button type="button" id="r-admin" onclick="setRole('ADMIN')">관리자</button>
+    </div>
+    <label><span id="idLabel">학번</span><input id="loginId" autocomplete="username" required></label>
+    <label>비밀번호<input id="loginPw" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="loginErr"></p>
+    <button class="btn" type="submit">로그인</button>
+    <div class="hint">시연용 계정<br>학생: 2026000001~2026003000 / 비밀번호 pass1234<br>관리자: admin / admin1234</div>
+  </form>
+</div>
+
+<!-- ===================== 수강신청 ===================== -->
+<div id="student" class="page hidden">
+  <main>
+    <h1>강의 찾기</h1>
+    <p class="lead">정원이 찼거나 대기자가 있는 분반은 대기 신청이 되고, 자리가 나면 순서대로 자동 승급됩니다.</p>
+    <div class="filters">
+      <input id="kw" type="search" placeholder="과목명으로 검색" onkeydown="if(event.key==='Enter')search(0)">
+      <select id="dept" onchange="search(0)"><option value="">모든 학과</option><option value="1">정보통신공학과</option>
+        <option value="2">컴퓨터공학과</option><option value="3">전자전기공학과</option>
+        <option value="4">경영학과</option><option value="5">수학과</option></select>
+      <select id="cr" onchange="search(0)"><option value="">모든 학점</option><option value="1">1학점</option><option value="2">2학점</option><option value="3">3학점</option><option value="4">4학점</option></select>
+      <select id="sort" onchange="search(0)"><option value="course">과목코드순</option><option value="remaining">빈자리 많은순</option><option value="wait">대기 많은순</option></select>
+      <label><input id="open" type="checkbox" onchange="search(0)"> 빈자리만</label>
+      <button class="btn" onclick="search(0)">검색</button>
+    </div>
+    <div id="catalog" class="catalog"></div>
+    <div id="pager" class="pager"></div>
+  </main>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>내 수강 <span class="muted num" id="enrollCount"></span></h2>
+      <div class="gauge"><b class="num" id="credits">0</b><span>/ 18학점</span></div>
+      <div class="gbar" id="gbar"></div>
+      <ul class="mine" id="myEnroll"></ul>
+    </section>
+    <section class="panel">
+      <h2>대기 중</h2>
+      <ul class="mine" id="myWait"></ul>
+    </section>
+    <section class="panel">
+      <h2>분반 변경</h2>
+      <div class="change">
+        <input id="chFrom" type="number" placeholder="지금 분반 ID">
+        <input id="chTo" type="number" placeholder="옮길 분반 ID">
+        <button class="btn" onclick="changeSection()">변경</button>
+      </div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">같은 과목의 다른 분반으로만 바꿀 수 있고, 옮길 분반에 빈자리가 있어야 합니다.</p>
+    </section>
+  </aside>
+</div>
+
+<!-- ===================== 관리자 ===================== -->
+<div id="admin" class="admin hidden">
+  <section class="panel">
+    <h2>학사 관리</h2>
+    <div class="row"><span class="muted" style="font-size:13px">분반 개설과 정원 조정, 수강 현황 점검을 할 수 있습니다.</span>
+      <a href="/demo.html" class="btn ghost" style="margin-left:auto;text-decoration:none">동시성 시연 도구 열기</a></div>
+  </section>
+  <section class="panel">
+    <h2>분반 관리</h2>
+    <div class="row">
+      <input id="capSec" type="number" placeholder="분반 ID">
+      <input id="capVal" type="number" placeholder="새 정원">
+      <button class="btn" onclick="updateCapacity()">정원 변경</button>
+      <span class="muted" style="font-size:12px">정원을 늘리면 늘어난 자리만큼 대기자가 자동 승급됩니다.</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="nCourse" type="number" placeholder="과목 ID">
+      <input id="nNo" type="number" placeholder="분반 번호">
+      <input id="nProf" placeholder="담당 교수">
+      <input id="nCap" type="number" placeholder="정원">
+      <button class="btn" onclick="createSection()">분반 개설</button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>현황과 점검</h2>
+    <div class="row">
+      <button class="btn ghost" onclick="fillRate()">충원율 90% 이상 분반</button>
+      <button class="btn ghost" onclick="competition()">경쟁률 순위</button>
+      <input id="dFrom" class="wide" value="2026-02-10T00:00:00+09:00">
+      <input id="dTo" class="wide" value="2026-02-13T00:00:00+09:00">
+      <button class="btn ghost" onclick="daily()">기간별 처리 건수</button>
+      <button class="btn" onclick="consistency()">정합성 점검</button>
+    </div>
+    <div id="adminOut" class="tablewrap"></div>
+  </section>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let page = 0, toastTimer;
+const SEM = '2026-1';
+
+function toast(msg, isErr) {
+  const t = $('toast'); t.textContent = msg; t.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', 3200);
+}
+
+/* ---------- 로그인 상태 ---------- */
+let session = null;   // { token, role, studentId, name }
+const store = {
+  get() { try { return JSON.parse(sessionStorage.getItem('waitclass.session')); } catch (e) { return null; } },
+  set(v) { try { v ? sessionStorage.setItem('waitclass.session', JSON.stringify(v)) : sessionStorage.removeItem('waitclass.session'); } catch (e) {} }
+};
+
+async function api(method, url, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (session) headers['Authorization'] = 'Bearer ' + session.token;
+  try {
+    const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && !url.startsWith('/api/auth/login')) { signOut(data.message || '다시 로그인하세요.'); }
+    return { ok: res.ok, data };
+  } catch (e) { return { ok: false, data: { message: '서버에 연결할 수 없습니다.' } }; }
+}
+
+let loginRole = 'STUDENT';
+function setRole(r) {
+  loginRole = r;
+  $('r-student').classList.toggle('on', r === 'STUDENT');
+  $('r-admin').classList.toggle('on', r === 'ADMIN');
+  $('idLabel').textContent = r === 'STUDENT' ? '학번' : '관리자 아이디';
+  $('loginErr').textContent = '';
+}
+async function doLogin(e) {
+  e.preventDefault();
+  const { ok, data } = await api('POST', '/api/auth/login', { role: loginRole, loginId: $('loginId').value.trim(), password: $('loginPw').value });
+  if (!ok) { $('loginErr').textContent = data.message || '로그인하지 못했습니다.'; return; }
+  session = { token: data.token, role: data.role, studentId: data.studentId, name: data.name };
+  store.set(session); $('loginPw').value = '';
+  enter();
+}
+async function signOut(msg) {
+  if (session && !msg) await fetch('/api/auth/logout', { method: 'POST', headers: { 'Authorization': 'Bearer ' + session.token } }).catch(() => {});
+  session = null; store.set(null);
+  enter();
+  if (msg) $('loginErr').textContent = msg;
+}
+function enter() {
+  const student = session && session.role === 'STUDENT', admin = session && session.role === 'ADMIN';
+  $('login').classList.toggle('hidden', !!session);
+  $('student').classList.toggle('hidden', !student);
+  $('admin').classList.toggle('hidden', !admin);
+  $('views').innerHTML = student ? '<button class="on">수강신청</button>' : admin ? '<button class="on">학사 관리</button>' : '';
+  $('who').innerHTML = session
+    ? `<span><b>${esc(session.name)}</b> ${student ? session.studentId : '관리자'}</span><button class="btn ghost" onclick="signOut()">로그아웃</button>`
+    : '';
+  if (student) refreshAll();
+}
+
+/* ---------- 강의 목록 ---------- */
+async function search(p) {
+  page = p;
+  const q = new URLSearchParams({ semester: SEM, page: p, size: 12, sort: $('sort').value });
+  if ($('kw').value.trim()) q.set('keyword', $('kw').value.trim());
+  if ($('dept').value) q.set('deptId', $('dept').value);
+  if ($('cr').value) q.set('credits', $('cr').value);
+  if ($('open').checked) q.set('onlyOpen', 'true');
+  const { ok, data } = await api('GET', '/api/sections?' + q);
+  if (!ok) return toast(data.message || '검색하지 못했습니다.', true);
+  if (!data.items.length) { $('catalog').innerHTML = '<div class="course"><div class="empty">조건에 맞는 분반이 없습니다. 검색어나 필터를 바꿔 보세요.</div></div>'; $('pager').innerHTML = ''; return; }
+  $('catalog').innerHTML = data.items.map(s => {
+    const full = s.remaining === 0, waiting = s.waitCount > 0;
+    const pct = Math.min(100, Math.round(100 * s.enrolledCount / s.capacity));
+    const btn = full || waiting
+      ? `<button class="btn wait" onclick="enroll(${s.sectionId})">대기 신청</button>`
+      : `<button class="btn" onclick="enroll(${s.sectionId})">신청</button>`;
+    return `<div class="course">
+      <div><div class="name">${esc(s.title)} <span class="muted" style="font-weight:400">${s.sectionNo}분반</span></div>
+        <div class="meta"><em>${esc(s.courseCode)}</em> · ${s.credits}학점 · ${esc(s.deptName)} · ${esc(s.professor)} · 분반 ID ${s.sectionId}</div></div>
+      <div class="seats"><div class="count ${full ? 'full' : ''}"><span>${full ? '마감' : '빈자리 ' + s.remaining}</span><b class="num">${s.enrolledCount}/${s.capacity}</b></div>
+        <div class="strip ${full ? 'full' : ''}"><i style="width:${pct}%"></i></div>
+        <div class="waitnote">${waiting ? '대기 ' + s.waitCount + '명' : ''}</div></div>
+      ${btn}</div>`;
+  }).join('');
+  const pages = Math.max(1, Math.ceil(data.total / data.size));
+  $('pager').innerHTML = `<span class="num">${data.total}개 분반 · ${p + 1} / ${pages}쪽</span><div>` +
+    `<button class="btn ghost" ${p === 0 ? 'disabled' : ''} onclick="search(${p - 1})">이전</button>` +
+    `<button class="btn ghost" ${p + 1 >= pages ? 'disabled' : ''} onclick="search(${p + 1})">다음</button></div>`;
+}
+
+const ERR = { DUPLICATE_ENROLLMENT: '이미 신청했거나 대기 중인 과목입니다.', CREDIT_LIMIT_EXCEEDED: null, SECTION_FULL: null };
+
+async function enroll(sectionId) {
+  const { ok, data } = await api('POST', '/api/enrollments', { studentId: session.studentId, sectionId });
+  if (ok) toast(data.result === 'ENROLLED' ? `신청했습니다. (${data.enrolledCount}/${data.capacity})` : `대기 ${data.position}번으로 등록했습니다.`);
+  else toast(data.message || '신청하지 못했습니다.', true);
+  search(page); loadStatus();
+}
+async function cancel(sectionId) {
+  const { ok, data } = await api('DELETE', `/api/enrollments/${sectionId}/${session.studentId}`);
+  if (ok) toast(data.promoted ? '취소했습니다. 빈자리는 대기 1순위 학생에게 자동으로 넘어갔습니다.' : '취소했습니다.');
+  else toast(data.message || '취소하지 못했습니다.', true);
+  search(page); loadStatus();
+}
+async function cancelWait(sectionId) {
+  const { ok, data } = await api('DELETE', `/api/waitlist/${sectionId}/${session.studentId}`);
+  toast(ok ? '대기를 취소했습니다.' : (data.message || '대기를 취소하지 못했습니다.'), !ok);
+  search(page); loadStatus();
+}
+async function changeSection() {
+  const body = { studentId: session.studentId, fromSectionId: Number($('chFrom').value), toSectionId: Number($('chTo').value) };
+  const { ok, data } = await api('POST', '/api/enrollments/change', body);
+  toast(ok ? `분반 ${data.fromSectionId}에서 ${data.toSectionId}로 변경했습니다.` : (data.message || '변경하지 못했습니다.'), !ok);
+  search(page); loadStatus();
+}
+
+/* ---------- 내 수강 ---------- */
+async function loadStatus() {
+  const { ok, data } = await api('GET', `/api/students/${session.studentId}/status?semester=${SEM}`);
+  if (!ok) return;
+  $('credits').textContent = data.totalCredits;
+  $('enrollCount').textContent = data.enrollments.length + '과목';
+  $('gbar').innerHTML = Array.from({ length: 18 }, (_, i) => `<i class="${i < data.totalCredits ? 'on' : ''}"></i>`).join('');
+  $('myEnroll').innerHTML = data.enrollments.length ? data.enrollments.map(e => `<li>
+      <div><div class="t">${esc(e.title)}${e.enrollType === 'PROMOTED' ? '<span class="tag">자동 승급</span>' : ''}</div>
+        <div class="s">${e.sectionNo}분반 · ${e.credits}학점 · ${esc(e.professor)} · ID ${e.sectionId}</div></div>
+      <button class="btn danger" onclick="cancel(${e.sectionId})">취소</button></li>`).join('')
+    : '<li class="empty">아직 신청한 과목이 없습니다.</li>';
+  $('myWait').innerHTML = data.waitlist.length ? data.waitlist.map(w => `<li>
+      <div style="display:flex;align-items:center"><span class="pos num">${w.position}</span>
+        <div><div class="t">${esc(w.title)}</div><div class="s">${w.sectionNo}분반 · ID ${w.sectionId} · 대기 ${w.position}번</div></div></div>
+      <button class="btn danger" onclick="cancelWait(${w.sectionId})">대기 취소</button></li>`).join('')
+    : '<li class="empty">대기 중인 분반이 없습니다.</li>';
+}
+function refreshAll() { search(0); loadStatus(); }
+
+/* ---------- 관리자 ---------- */
+function out(cols, rows) {
+  if (!rows.length) { $('adminOut').innerHTML = '<p class="empty">결과가 없습니다.</p>'; return; }
+  $('adminOut').innerHTML = '<table><tr>' + cols.map(c => `<th class="${c.r ? 'r' : ''}">${c.h}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + cols.map(c => `<td class="${c.r ? 'r num' : ''}">${c.f ? c.f(r) : esc(r[c.k])}</td>`).join('') + '</tr>').join('') + '</table>';
+}
+function adminErr(data) { toast(data.message || '요청을 처리하지 못했습니다.', true); }
+async function updateCapacity() {
+  const { ok, data } = await api('PATCH', `/api/admin/sections/${$('capSec').value}`, { capacity: Number($('capVal').value) });
+  if (!ok) return adminErr(data);
+  toast(`정원을 ${data.capacity}명으로 바꿨습니다.` + (data.promoted.length ? ` 자동 승급 ${data.promoted.length}명: ${data.promoted.join(', ')}` : ''));
+}
+async function createSection() {
+  const body = { courseId: Number($('nCourse').value), semester: SEM, sectionNo: Number($('nNo').value), professor: $('nProf').value, capacity: Number($('nCap').value) };
+  const { ok, data } = await api('POST', '/api/admin/sections', body);
+  ok ? toast(`분반을 개설했습니다. (분반 ID ${data.sectionId})`) : adminErr(data);
+}
+async function fillRate() {
+  const { ok, data } = await api('GET', `/api/admin/stats/fill-rate?semester=${SEM}&minFillRate=90`);
+  if (!ok) return adminErr(data);
+  out([{ h: '분반 ID', k: 'sectionId', r: 1 }, { h: '과목', f: r => `${esc(r.title)} ${r.sectionNo}분반` }, { h: '인원/정원', r: 1, f: r => `${r.enrolledCount}/${r.capacity}` },
+       { h: '충원율', r: 1, f: r => r.fillRate + '%' }, { h: '대기', k: 'waitCount', r: 1 }], data);
+}
+async function competition() {
+  const { ok, data } = await api('GET', `/api/admin/stats/competition?semester=${SEM}&limit=15`);
+  if (!ok) return adminErr(data);
+  out([{ h: '순위', k: 'rank', r: 1 }, { h: '과목', f: r => `${esc(r.title)} ${r.sectionNo}분반` }, { h: '신청(확정+대기)', k: 'applicants', r: 1 },
+       { h: '정원', k: 'capacity', r: 1 }, { h: '경쟁률', r: 1, f: r => r.competition + ' : 1' }], data);
+}
+const ACT = { ENROLL: '신청', WAITLIST: '대기 등록', CANCEL: '취소', WAIT_CANCEL: '대기 취소', PROMOTE: '자동 승급', PROMOTE_SKIP: '승급 제외', CHANGE: '분반 변경' };
+async function daily() {
+  const q = new URLSearchParams({ from: $('dFrom').value, to: $('dTo').value });
+  const { ok, data } = await api('GET', '/api/admin/stats/daily?' + q);
+  if (!ok) return adminErr(data);
+  out([{ h: '날짜', k: 'day' }, { h: '처리 유형', f: r => ACT[r.action] || r.action }, { h: '건수', k: 'count', r: 1 }], data);
+}
+async function consistency() {
+  const { ok, data } = await api('GET', `/api/admin/consistency?semester=${SEM}`);
+  if (!ok) return adminErr(data);
+  $('adminOut').innerHTML = `<table><tr><th>점검 항목</th><th class="r">위반</th></tr>
+    <tr><td>분반 인원과 실제 수강 행 수 일치, 정원 이내 (QRY-23)</td><td class="r num">${data.countMismatches.length}건</td></tr>
+    <tr><td>학생별 학점 합계 상한 이내 (QRY-24)</td><td class="r num">${data.creditViolations.length}건</td></tr></table>
+    <div class="verdict ${data.ok ? 'ok' : 'bad'}">${data.ok ? '모든 불변식이 지켜지고 있습니다.' : '위반이 있습니다. 위 항목을 확인하세요.'}</div>`;
+}
+
+session = store.get();
+enter();
+</script>
+</body>
+</html>

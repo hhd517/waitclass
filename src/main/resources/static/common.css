@@ -1,0 +1,58 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap');
+
+:root {
+  --bg: #eceff3;
+  --surface: #ffffff;
+  --ink: #172033;
+  --ink-2: #4a5568;
+  --ink-3: #8a94a6;
+  --line: #dde2e9;
+  --teal: #0f6e6e;      /* 확정 */
+  --teal-soft: #e3f1f0;
+  --amber: #b86e0a;     /* 대기 */
+  --amber-soft: #fbf0df;
+  --crimson: #b3261e;   /* 거절·마감 */
+  --crimson-soft: #fbe9e7;
+  --navy: #22324f;      /* 정보 */
+  --navy-soft: #e7ecf5;
+  --seat-empty: #d5dbe3;
+  --radius: 10px;
+  --font: 'IBM Plex Sans KR', -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--font); background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.5; }
+button, input, select { font-family: inherit; font-size: 13px; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-3); }
+.hidden { display: none !important; }
+
+input, select {
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink);
+}
+input:focus, select:focus { border-color: var(--teal); outline: none; box-shadow: 0 0 0 3px var(--teal-soft); }
+
+.btn {
+  padding: 8px 14px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; font-weight: 600;
+  background: var(--teal); color: #fff; white-space: nowrap;
+}
+.btn:hover { background: #0b5c5c; }
+.btn.ghost { background: transparent; color: var(--ink-2); border-color: var(--line); }
+.btn.ghost:hover { background: #f5f7fa; }
+.btn.wait { background: var(--amber); }
+.btn.wait:hover { background: #9a5b07; }
+.btn.danger { background: transparent; color: var(--crimson); border-color: #efc7c3; }
+.btn.danger:hover { background: var(--crimson-soft); }
+.btn:disabled { opacity: .45; cursor: wait; }
+
+#toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0;
+  background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 10px; font-size: 13px; max-width: 90vw;
+  transition: opacity .2s, transform .2s; pointer-events: none; z-index: 10;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+#toast.err { background: var(--crimson); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

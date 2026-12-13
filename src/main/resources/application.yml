@@ -1,0 +1,29 @@
+server:
+  port: ${PORT:60517}            # 실습 서버 규칙: 60000~60999
+
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/waitclass}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+  jackson:
+    default-property-inclusion: non_null
+
+app:
+  auth:
+    token-ttl-seconds: ${APP_AUTH_TOKEN_TTL_SECONDS:7200}   # 로그인 토큰 유효 시간 (기본 2시간)
+    cleanup-interval-ms: ${APP_AUTH_CLEANUP_INTERVAL_MS:600000}  # 만료 토큰 정리 주기 (기본 10분)
+  retry:
+    max-attempts: 3              # 40001·40P01 재시도 횟수 (FUNC-08)
+  demo:
+    isolation: ${APP_DEMO_ISOLATION:SERIALIZABLE}   # SC-04 비교: READ_COMMITTED
+    unordered-lock: ${APP_DEMO_UNORDERED_LOCK:false} # SC-05 비교: true
+  fault:
+    promote: ${APP_FAULT_PROMOTE:false}             # SC-03 승급 직전 강제 오류
+    delay-ms: ${APP_FAULT_DELAY_MS:0}               # 동시성 시연용 지연
+
+logging:
+  level:
+    kr.dongguk.waitclass: INFO
