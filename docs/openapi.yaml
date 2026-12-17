@@ -1,0 +1,558 @@
+openapi: 3.0.3
+info:
+  title: WaitClass API
+  version: "1.0"
+  description: |
+    PostgreSQL 기반 수강신청 정원·대기순번 및 취소 시 자동 승급 관리 시스템의 REST API.
+
+    **인증**: `POST /api/auth/login`으로 받은 토큰을 `Authorization: Bearer <token>` 헤더로 보낸다.
+    토큰은 서버 메모리에 저장되고 기본 2시간 뒤 만료된다.
+
+    **권한**: 각 API에 적힌 권한(공개, 로그인, 학생, 관리자)을 컨트롤러 메서드 단위로 검사한다.
+    학생 API는 경로나 본문의 학번이 로그인한 학번과 다르면 403을 돌려준다. 권한 검사는 트랜잭션 시작 전에 끝나므로 거절된 요청은 DB를 건드리지 않는다.
+
+    **트랜잭션**: 신청, 취소, 분반 변경, 대기 취소, 정원 변경은 SERIALIZABLE 트랜잭션 하나로 처리한다.
+    직렬화 실패(40001)나 교착 상태(40P01)가 나면 처음부터 최대 3회 재시도하고, 재시도가 있었으면 응답에 `retries`가 붙는다.
+    오류가 나면 트랜잭션 전체가 롤백된 뒤 `{"error": 코드, "message": 설명}` 형식으로 응답한다.
+servers:
+  - url: /
+tags:
+  - name: 인증
+  - name: 학생
+  - name: 관리자
+  - name: 시연
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    Semester:
+      name: semester
+      in: query
+      schema: { type: string, default: "2026-1", pattern: '^[0-9]{4}-[12]$' }
+      description: 학기 (YYYY-1 또는 YYYY-2)
+    SectionIdPath:
+      name: sectionId
+      in: path
+      required: true
+      schema: { type: integer }
+      example: 601
+    StudentIdPath:
+      name: studentId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+      description: 학번. 로그인한 학생 본인의 학번이어야 한다.
+      example: 2026002901
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string, description: 오류 코드, example: SECTION_NOT_FOUND }
+        message: { type: string, example: 존재하지 않는 분반입니다. }
+        retries: { type: integer, description: 실패 전까지 재시도한 횟수 (있을 때만) }
+    LoginRequest:
+      type: object
+      required: [role, loginId, password]
+      properties:
+        role: { type: string, enum: [STUDENT, ADMIN] }
+        loginId: { type: string, description: "학생은 학번, 관리자는 로그인 아이디", example: "2026002901" }
+        password: { type: string, format: password }
+    LoginResponse:
+      type: object
+      properties:
+        token: { type: string }
+        role: { type: string, enum: [STUDENT, ADMIN] }
+        studentId: { type: integer, format: int64, description: 학생일 때만 }
+        name: { type: string }
+        expiresAt: { type: string, format: date-time }
+    Me:
+      type: object
+      properties:
+        role: { type: string, enum: [STUDENT, ADMIN] }
+        studentId: { type: integer, format: int64 }
+        name: { type: string }
+        expiresAt: { type: string, format: date-time }
+    SectionView:
+      type: object
+      properties:
+        sectionId: { type: integer, example: 601 }
+        courseCode: { type: string, example: ICE4057 }
+        title: { type: string, example: 데이터베이스 }
+        credits: { type: integer, example: 3 }
+        deptName: { type: string }
+        sectionNo: { type: integer, example: 1 }
+        professor: { type: string }
+        capacity: { type: integer, example: 30 }
+        enrolledCount: { type: integer, example: 28 }
+        remaining: { type: integer, example: 2 }
+        waitCount: { type: integer, format: int64, example: 0 }
+    SectionPage:
+      type: object
+      properties:
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        size: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/SectionView' } }
+    EnrollRequest:
+      type: object
+      required: [studentId, sectionId]
+      properties:
+        studentId: { type: integer, format: int64, example: 2026002901 }
+        sectionId: { type: integer, example: 601 }
+    EnrollResult:
+      type: object
+      description: 자리가 있으면 ENROLLED(확정 인원 포함), 없으면 WAITLISTED(대기 순번 포함)
+      properties:
+        result: { type: string, enum: [ENROLLED, WAITLISTED] }
+        sectionId: { type: integer }
+        enrolledCount: { type: integer, description: ENROLLED일 때 신청 후 인원 }
+        capacity: { type: integer, description: ENROLLED일 때 정원 }
+        position: { type: integer, format: int64, description: WAITLISTED일 때 대기 순번 }
+        retries: { type: integer }
+      example: { result: ENROLLED, sectionId: 601, enrolledCount: 29, capacity: 30 }
+    CancelResult:
+      type: object
+      properties:
+        result: { type: string, enum: [CANCELED] }
+        sectionId: { type: integer }
+        promoted: { type: boolean, description: 대기 1순위가 같은 트랜잭션에서 자동 승급됐는지 여부 (승급된 학생의 학번은 알려주지 않음) }
+        retries: { type: integer }
+      example: { result: CANCELED, sectionId: 601, promoted: true }
+    ChangeRequest:
+      type: object
+      required: [studentId, fromSectionId, toSectionId]
+      properties:
+        studentId: { type: integer, format: int64 }
+        fromSectionId: { type: integer }
+        toSectionId: { type: integer }
+    ChangeResult:
+      type: object
+      properties:
+        result: { type: string, enum: [CHANGED] }
+        fromSectionId: { type: integer }
+        toSectionId: { type: integer }
+        promoted: { type: boolean, description: 떠난 분반에서 대기자가 승급됐는지 여부 }
+        retries: { type: integer }
+    WaitCancelResult:
+      type: object
+      properties:
+        result: { type: string, enum: [WAIT_CANCELED] }
+        sectionId: { type: integer }
+    MyEnrollment:
+      type: object
+      properties:
+        sectionId: { type: integer }
+        courseCode: { type: string }
+        title: { type: string }
+        credits: { type: integer }
+        sectionNo: { type: integer }
+        professor: { type: string }
+        enrollType: { type: string, enum: [DIRECT, PROMOTED] }
+        enrolledAt: { type: string, format: date-time }
+    MyWait:
+      type: object
+      properties:
+        sectionId: { type: integer }
+        title: { type: string }
+        sectionNo: { type: integer }
+        position: { type: integer, format: int64, description: 현재 대기 순번 (ROW_NUMBER로 계산) }
+        requestedAt: { type: string, format: date-time }
+    MyStatus:
+      type: object
+      properties:
+        studentId: { type: integer, format: int64 }
+        semester: { type: string }
+        totalCredits: { type: integer }
+        enrollments: { type: array, items: { $ref: '#/components/schemas/MyEnrollment' } }
+        waitlist: { type: array, items: { $ref: '#/components/schemas/MyWait' } }
+    SectionCreateRequest:
+      type: object
+      required: [courseId, semester, sectionNo, professor, capacity]
+      properties:
+        courseId: { type: integer }
+        semester: { type: string, example: "2026-1" }
+        sectionNo: { type: integer, minimum: 1 }
+        professor: { type: string }
+        capacity: { type: integer, minimum: 1 }
+    CapacityRequest:
+      type: object
+      required: [capacity]
+      properties:
+        capacity: { type: integer, minimum: 1, description: 현재 수강 인원 이상 }
+    CapacityResult:
+      type: object
+      properties:
+        sectionId: { type: integer }
+        capacity: { type: integer }
+        promoted: { type: array, items: { type: integer, format: int64 }, description: 정원 증가로 자동 승급된 학번 (관리자 전용 응답) }
+        retries: { type: integer }
+    FillRateRow:
+      type: object
+      properties:
+        sectionId: { type: integer }
+        courseCode: { type: string }
+        title: { type: string }
+        sectionNo: { type: integer }
+        capacity: { type: integer }
+        enrolledCount: { type: integer }
+        fillRate: { type: number, description: 충원율(%) }
+        waitCount: { type: integer, format: int64 }
+    DailyActionCount:
+      type: object
+      properties:
+        day: { type: string, example: "2026-12-13" }
+        action: { type: string, example: ENROLL }
+        count: { type: integer, format: int64 }
+    CompetitionRow:
+      type: object
+      properties:
+        rank: { type: integer, format: int64 }
+        title: { type: string }
+        sectionNo: { type: integer }
+        applicants: { type: integer, format: int64, description: 확정 인원 + 대기 인원 }
+        capacity: { type: integer }
+        competition: { type: number, description: 경쟁률 (applicants / capacity) }
+    ConsistencyReport:
+      type: object
+      properties:
+        ok: { type: boolean, description: 두 점검 모두 0건이면 true }
+        countMismatches:
+          type: array
+          items:
+            type: object
+            properties:
+              sectionId: { type: integer }
+              capacity: { type: integer }
+              enrolledCount: { type: integer }
+              actualCount: { type: integer, format: int64 }
+        creditViolations:
+          type: array
+          items:
+            type: object
+            properties:
+              studentId: { type: integer, format: int64 }
+              maxCredits: { type: integer }
+              totalCredits: { type: integer, format: int64 }
+    SectionDetail:
+      type: object
+      properties:
+        sectionId: { type: integer }
+        courseCode: { type: string }
+        title: { type: string }
+        credits: { type: integer }
+        sectionNo: { type: integer }
+        professor: { type: string }
+        capacity: { type: integer }
+        enrolledCount: { type: integer, description: section.enrolled_count (반정규화 카운터) }
+        enrolledRows: { type: integer, format: int64, description: enrollment 실제 행 수 (카운터와 같아야 정상) }
+        waitlist:
+          type: array
+          items:
+            type: object
+            properties:
+              position: { type: integer, format: int64 }
+              studentId: { type: integer, format: int64 }
+              requestedAt: { type: string, format: date-time }
+        recentLogs:
+          type: array
+          items:
+            type: object
+            properties:
+              logId: { type: integer, format: int64 }
+              action: { type: string }
+              studentId: { type: integer, format: int64 }
+              detail: { type: string }
+              createdAt: { type: string, format: date-time }
+  responses:
+    BadRequest:
+      description: "입력 오류: INVALID_INPUT, INVALID_CHANGE, INVALID_CAPACITY, CHECK_VIOLATION, NOT_NULL_VIOLATION"
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: "로그인 필요: UNAUTHORIZED, TOKEN_EXPIRED, INVALID_CREDENTIALS"
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: "권한 없음: FORBIDDEN (역할이 다르거나 본인 학번이 아님)"
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: "없음: SECTION_NOT_FOUND, STUDENT_NOT_FOUND, ENROLLMENT_NOT_FOUND, WAITLIST_NOT_FOUND, FOREIGN_KEY_VIOLATION, NOT_FOUND"
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: "충돌: DUPLICATE_ENROLLMENT, CREDIT_LIMIT_EXCEEDED, SECTION_FULL, DUPLICATE_SECTION, UNIQUE_VIOLATION, SERIALIZATION_FAILURE(40001), DEADLOCK(40P01)"
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+paths:
+  /api/auth/login:
+    post:
+      tags: [인증]
+      summary: 로그인 (FUNC-16)
+      description: "권한: 공개. 비밀번호는 DB에 BCrypt 해시로만 저장되어 있고, 해시와 비교해 토큰을 발급한다."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } } }
+      responses:
+        "200":
+          description: 로그인 성공
+          content: { application/json: { schema: { $ref: '#/components/schemas/LoginResponse' } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/logout:
+    post:
+      tags: [인증]
+      summary: 로그아웃 (FUNC-17)
+      description: "권한: 로그인. 서버에서 토큰을 지운다."
+      security: [ { bearer: [] } ]
+      responses:
+        "200":
+          description: 로그아웃
+          content: { application/json: { schema: { type: object, properties: { result: { type: string, enum: [LOGGED_OUT] } } } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/me:
+    get:
+      tags: [인증]
+      summary: 내 로그인 정보
+      description: "권한: 로그인"
+      security: [ { bearer: [] } ]
+      responses:
+        "200":
+          description: 로그인 정보
+          content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+  /api/sections:
+    get:
+      tags: [학생]
+      summary: 분반 검색 (FUNC-01, QRY-01·02)
+      description: "권한: 공개. 인원·대기 인원 같은 집계만 돌려주고 다른 학생의 학번은 포함하지 않는다. READ COMMITTED 읽기 전용."
+      parameters:
+        - $ref: '#/components/parameters/Semester'
+        - { name: deptId, in: query, schema: { type: integer }, description: 개설 학과 }
+        - { name: credits, in: query, schema: { type: integer, minimum: 1, maximum: 4 } }
+        - { name: keyword, in: query, schema: { type: string }, description: 과목명 또는 학수번호 }
+        - { name: onlyOpen, in: query, schema: { type: boolean }, description: true면 잔여석이 있는 분반만 }
+        - { name: sort, in: query, schema: { type: string, enum: [course, remaining, wait], default: course } }
+        - { name: page, in: query, schema: { type: integer, default: 0, minimum: 0 } }
+        - { name: size, in: query, schema: { type: integer, default: 20 } }
+      responses:
+        "200":
+          description: 검색 결과
+          content: { application/json: { schema: { $ref: '#/components/schemas/SectionPage' } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+  /api/enrollments:
+    post:
+      tags: [학생]
+      summary: 수강신청 (FUNC-02)
+      description: |
+        권한: 학생 본인. 한 SERIALIZABLE 트랜잭션에서 분반 행을 `FOR UPDATE`로 잠근 뒤 중복·학점 상한을 확인하고,
+        자리가 있으면 조건부 UPDATE(`enrolled_count < capacity`)로 확정, 없으면 대기열에 넣는다.
+      security: [ { bearer: [] } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EnrollRequest' } } }
+      responses:
+        "200":
+          description: 확정(ENROLLED) 또는 대기(WAITLISTED)
+          content: { application/json: { schema: { $ref: '#/components/schemas/EnrollResult' } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /api/enrollments/{sectionId}/{studentId}:
+    delete:
+      tags: [학생]
+      summary: 수강 취소와 대기자 자동 승급 (FUNC-03, FUNC-04)
+      description: "권한: 학생 본인. 삭제, 인원 감소, 대기 1순위 승급을 한 트랜잭션으로 처리한다. 중간에 실패하거나 서버가 종료되면 전부 롤백된다."
+      security: [ { bearer: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/SectionIdPath'
+        - $ref: '#/components/parameters/StudentIdPath'
+      responses:
+        "200":
+          description: 취소 완료
+          content: { application/json: { schema: { $ref: '#/components/schemas/CancelResult' } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /api/enrollments/change:
+    post:
+      tags: [학생]
+      summary: 분반 변경 (FUNC-07)
+      description: "권한: 학생 본인. 같은 학기, 같은 과목의 다른 분반으로만 변경한다. 두 분반을 항상 분반 ID 오름차순으로 잠가(QRY-17) 교착 상태를 막는다."
+      security: [ { bearer: [] } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ChangeRequest' } } }
+      responses:
+        "200":
+          description: 변경 완료
+          content: { application/json: { schema: { $ref: '#/components/schemas/ChangeResult' } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /api/waitlist/{sectionId}/{studentId}:
+    delete:
+      tags: [학생]
+      summary: 대기 취소 (FUNC-05)
+      description: "권한: 학생 본인. 뒤 순번은 ROW_NUMBER로 계산하므로 자동으로 한 칸씩 당겨진다."
+      security: [ { bearer: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/SectionIdPath'
+        - $ref: '#/components/parameters/StudentIdPath'
+      responses:
+        "200":
+          description: 대기 취소 완료
+          content: { application/json: { schema: { $ref: '#/components/schemas/WaitCancelResult' } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /api/students/{studentId}/status:
+    get:
+      tags: [학생]
+      summary: 내 수강·대기 현황 (FUNC-06)
+      description: "권한: 학생 본인"
+      security: [ { bearer: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/StudentIdPath'
+        - $ref: '#/components/parameters/Semester'
+      responses:
+        "200":
+          description: 수강 내역, 총 학점, 대기 순번
+          content: { application/json: { schema: { $ref: '#/components/schemas/MyStatus' } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /api/admin/sections:
+    post:
+      tags: [관리자]
+      summary: 분반 등록 (FUNC-09)
+      description: "권한: 관리자. 정원 0 이하 등 CHECK 제약 위반은 400 CHECK_VIOLATION으로 DB가 최종 거부한다."
+      security: [ { bearer: [] } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SectionCreateRequest' } } }
+      responses:
+        "201":
+          description: 생성됨
+          content: { application/json: { schema: { type: object, properties: { sectionId: { type: integer } } } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /api/admin/sections/{sectionId}:
+    patch:
+      tags: [관리자]
+      summary: 정원 변경 (FUNC-10)
+      description: "권한: 관리자. 정원을 늘리면 늘어난 자리만큼 대기자를 같은 트랜잭션에서 순서대로 승급한다."
+      security: [ { bearer: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/SectionIdPath'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CapacityRequest' } } }
+      responses:
+        "200":
+          description: 변경 완료
+          content: { application/json: { schema: { $ref: '#/components/schemas/CapacityResult' } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+  /api/admin/sections/{sectionId}/detail:
+    get:
+      tags: [관리자]
+      summary: 분반 상세 (FUNC-20, QRY-28)
+      description: "권한: 관리자. 대기자 학번·순번과 최근 처리 이력이 들어 있어 관리자만 조회한다 (시연 도구용)."
+      security: [ { bearer: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/SectionIdPath'
+      responses:
+        "200":
+          description: 분반 상세
+          content: { application/json: { schema: { $ref: '#/components/schemas/SectionDetail' } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+  /api/admin/stats/fill-rate:
+    get:
+      tags: [관리자]
+      summary: 충원율 통계 (FUNC-11)
+      description: "권한: 관리자"
+      security: [ { bearer: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/Semester'
+        - { name: minFillRate, in: query, schema: { type: number, default: 90 }, description: 이 충원율(%) 이상인 분반만 }
+      responses:
+        "200":
+          description: 충원율 목록
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/FillRateRow' } } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /api/admin/stats/daily:
+    get:
+      tags: [관리자]
+      summary: 기간별 처리 건수 (FUNC-12, QRY-21)
+      description: "권한: 관리자. enrollment_log(created_at, action) 인덱스를 사용한다."
+      security: [ { bearer: [] } ]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time }, example: "2026-12-01T00:00:00+09:00" }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time }, example: "2026-12-31T00:00:00+09:00" }
+      responses:
+        "200":
+          description: 날짜·처리 유형별 건수
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/DailyActionCount' } } } }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /api/admin/stats/competition:
+    get:
+      tags: [관리자]
+      summary: 경쟁률 순위 (FUNC-13)
+      description: "권한: 관리자"
+      security: [ { bearer: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/Semester'
+        - { name: limit, in: query, schema: { type: integer, default: 10 } }
+      responses:
+        "200":
+          description: 경쟁률 상위 분반
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/CompetitionRow' } } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /api/admin/consistency:
+    get:
+      tags: [관리자]
+      summary: 정합성 점검 (FUNC-15, QRY-23·24)
+      description: "권한: 관리자. 정원·인원 불일치와 학점 상한 위반이 모두 0건이면 ok=true."
+      security: [ { bearer: [] } ]
+      parameters:
+        - $ref: '#/components/parameters/Semester'
+      responses:
+        "200":
+          description: 점검 결과
+          content: { application/json: { schema: { $ref: '#/components/schemas/ConsistencyReport' } } }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+  /api/demo/config:
+    get:
+      tags: [시연]
+      summary: 현재 서버의 시연 설정
+      description: "권한: 공개. 격리 수준, 잠금 순서 고정 여부, 지연 시간 등 시연 도구 표시용."
+      responses:
+        "200":
+          description: 시연 설정
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  isolation: { type: string, enum: [SERIALIZABLE, READ_COMMITTED] }
+                  unorderedLock: { type: boolean }
+                  delayMs: { type: integer }
+                  faultPromote: { type: boolean }
+                  maxRetries: { type: integer }

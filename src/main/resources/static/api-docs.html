@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaitClass API 문서</title>
+<link rel="stylesheet" href="/swagger/swagger-ui.css">
+<style>
+  body { margin: 0; background: #fff; }
+  .topbar-wc { background: #1c2230; color: #fff; padding: 14px 24px; font: 600 16px 'Pretendard', 'Apple SD Gothic Neo', sans-serif; }
+  .topbar-wc a { color: #a9c2e8; margin-left: 16px; font-weight: 500; text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="topbar-wc">WaitClass API 문서 <a href="/">수강신청 화면</a> <a href="/openapi.yaml">openapi.yaml</a></div>
+<div id="swagger-ui"></div>
+<script src="/swagger/swagger-ui-bundle.js"></script>
+<script>
+  window.ui = SwaggerUIBundle({
+    url: '/openapi.yaml',
+    dom_id: '#swagger-ui',
+    deepLinking: true,
+    docExpansion: 'list',
+    defaultModelsExpandDepth: 0
+  });
+</script>
+</body>
+</html>

@@ -37,6 +37,7 @@ scripts/reset-db.sh   스키마·초기 데이터 다시 넣기
 scripts/run-tests.sh  TEST-01~23 전체 자동 실행, PASS/FAIL과 실제 결과를 results/test-results.txt로 저장
 scripts/concurrent.sh 동시 요청 시연 (두 학생이 각자 로그인한 뒤 동시에 요청)
 scripts/demo-rest.sh  TEST-09~12만 따로 실행
+scripts/demo-kill.sh  실행 중 중단 시연: 취소 트랜잭션 도중 시연용 앱(60518)을 kill -9 하고 롤백 확인 (운영 앱은 그대로)
 src/main/java/kr/dongguk/waitclass
   ├─ auth/AuthService.java            FUNC-16 로그인, 17 로그아웃, 18 토큰 확인
   ├─ auth/AuthInterceptor.java        역할별 접근 제어 (401/403), auth/Access.java 권한 표시
@@ -50,6 +51,8 @@ src/main/java/kr/dongguk/waitclass
   └─ repository/*.java                QRY-01~28 (SQL 원문)
 src/main/resources/static/index.html  웹 화면 (로그인 → 학생 화면 / 관리자 화면)
 src/main/resources/static/demo.html   동시성 시연 도구 (관리자로 로그인한 뒤 관리자 화면에서 열기)
+src/main/resources/static/api-docs.html  API 문서 (Swagger UI, openapi.yaml을 읽어 표시)
+docs/openapi.yaml     OpenAPI 3 API 명세
 ```
 
 ## 실행 방법
@@ -111,6 +114,8 @@ TEST-06은 학생 2026002940이 먼저 분반 1, 2, 7, 8, 13(모두 3학점)에 
 TEST-12는 학생 2026002960이 분반 4, 2026002961이 분반 304에 먼저 신청한 뒤 실행한다.
 
 ## API
+
+전체 명세(요청·응답 형식, 오류 코드)는 OpenAPI 3 문서 `docs/openapi.yaml`에 있고, 실행 중인 서버의 `/api-docs.html`에서 Swagger UI로 볼 수 있다.
 
 인증 열의 "공개"는 토큰 없이 호출 가능, "학생"·"관리자"는 `Authorization: Bearer <토큰>`이 필요하다.
 
