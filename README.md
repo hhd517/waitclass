@@ -134,3 +134,7 @@ TEST-12는 학생 2026002960이 분반 4, 2026002961이 분반 304에 먼저 신
 | `GET /api/admin/sections/{id}/detail` | 관리자 | 분반 상세 (대기자 학번·처리 이력, 시연 도구용) |
 
 오류 응답: 로그인 안 함·토큰 만료 401(`UNAUTHORIZED`, `TOKEN_EXPIRED`), 아이디·비밀번호 불일치 401(`INVALID_CREDENTIALS`), 다른 학생 학번 사용·역할 불일치 403(`FORBIDDEN`).
+
+## 발표 자료
+- 발표 슬라이드: [docs/presentation/WaitClass_slides.pdf](docs/presentation/WaitClass_slides.pdf)
+- 시연 영상 (2분 15초): [docs/presentation/WaitClass_demo.mp4](docs/presentation/WaitClass_demo.mp4)
