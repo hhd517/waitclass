@@ -7,7 +7,8 @@ spring:
     username: ${DB_USER:postgres}
     password: ${DB_PASSWORD:}
     hikari:
-      maximum-pool-size: 10
+      maximum-pool-size: 5        # 실습 서버 규칙: 서버 전체 연결 수 제한으로 앱 연결 풀은 5개 이하
+      minimum-idle: 1             # 쓰지 않을 때는 연결 1개만 유지
   jackson:
     default-property-inclusion: non_null
 
