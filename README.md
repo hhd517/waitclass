@@ -25,6 +25,7 @@ PostgreSQL 기반 수강신청 시스템으로, 분반 정원과 대기순번을
 ```bash
 # 0. 접속 정보 파일 만들기: .env를 열어 PGUSER, PGDATABASE, PGPASSWORD, DB_URL, DB_USER, DB_PASSWORD를 채운다
 cp .env.example .env
+nano .env        # 값을 채우고 저장 (다른 편집기도 됨)
 set -a; source .env; set +a
 
 # 1. 스키마 생성 (테이블 8개, 제약조건, 인덱스. 기존 테이블은 지우고 다시 만든다)
@@ -45,14 +46,14 @@ java -jar waitclass.jar
 
 ## 시연한 상황별 실행 방법
 
-시연 영상에서 보여 준 네 가지 상황입니다. 각 상황 전에 `./scripts/reset-db.sh`로 초기화하고, 결과 확인은 `psql -f sql/check.sql`(정합성 점검, 0행이면 정상)로 합니다.
+시연 영상에서 보여 준 네 가지 상황입니다. 각 상황 전에 `./scripts/reset-db.sh`로 초기화합니다. 단, 정상 실행(TEST-02) → 마지막 자리 동시 신청(TEST-03)은 중간 초기화 없이 이어서 실행합니다. 결과 확인은 `psql -f sql/check.sql`(정합성 점검, 0행이면 정상)로 합니다.
 
 | 상황 | 서버 실행 | 실행 방법 | 확인할 결과 |
 |---|---|---|---|
 | 정상 실행과 결과 검증 (TEST-02) | `java -jar waitclass.jar` | 화면: 학생 `2026002930`으로 로그인 → "데이터베이스" 검색 → 분반 601 신청. 또는 아래 [시연 절차](#시연-절차-test-id는-명세서-test-시트)의 curl 예시 | ENROLLED, 28/30 → 29/30, `check.sql` 0행 |
-| 동시 트랜잭션: 마지막 자리 (TEST-03) | `APP_FAULT_DELAY_MS=1000 java -jar waitclass.jar` | 정상 실행 후 이어서 `./scripts/concurrent.sh enroll 601 2026002931 2026002932` (또는 관리자 화면의 동시성 시연 도구) | 한 명 ENROLLED, 한 명 WAITLISTED(retries 1), 30/30 |
+| 동시 트랜잭션: 마지막 자리 (TEST-03) | `APP_FAULT_DELAY_MS=1000 java -jar waitclass.jar` | 정상 실행 후 이어서 `./scripts/concurrent.sh enroll 601 2026002931 2026002932` (또는 관리자 화면의 동시성 시연 도구) | 한 명 ENROLLED, 한 명 WAITLISTED, 30/30 (재시도 횟수는 실행 순서에 따라 다르며, 측정 때는 retries 1) |
 | 동시 트랜잭션: 학점 write skew (TEST-06) | `APP_FAULT_DELAY_MS=1000 java -jar waitclass.jar` (비교: `APP_DEMO_ISOLATION=READ_COMMITTED` 추가) | 시연 도구의 "15학점 준비" 후 실행, 또는 [시연 절차](#시연-절차-test-id는-명세서-test-시트)의 TEST-06 | SERIALIZABLE 18학점(1건 거절) / READ COMMITTED 21학점 |
-| 잘못된 입력 (TEST-05, TEST-13) | `java -jar waitclass.jar` | 같은 분반 재신청, 다른 과목 분반으로 변경, `psql -c "UPDATE section SET capacity = 1 WHERE section_id = 601;"` | DUPLICATE_ENROLLMENT 등 오류, psql은 `ck_section_count` 위반, 데이터 변화 없음 |
+| 잘못된 입력 (TEST-05, TEST-13) | `java -jar waitclass.jar` | 초기화 후 학생 `2026002930`으로 분반 601을 먼저 신청한 뒤 같은 분반 재신청, 같은 과목의 다른 분반 신청, `psql -c "UPDATE section SET capacity = 1 WHERE section_id = 601;"` | DUPLICATE_ENROLLMENT 등 오류, psql은 `ck_section_count` 위반, 데이터 변화 없음 |
 | 실행 중 중단과 롤백 (TEST-10) | 스크립트가 시연용 앱(포트 60518)을 따로 띄움 | `./scripts/demo-kill.sh` (취소 처리 중 커밋 전에 `kill -9`) | 취소 전후 DB 상태 같음, `check.sql` 0행 |
 
 TEST-01~23 전체는 `./scripts/run-tests.sh` 하나로 자동 실행되며 결과가 `results/test-results.txt`에 저장됩니다(23개 모두 통과).
@@ -74,7 +75,7 @@ TEST-01~23 전체는 `./scripts/run-tests.sh` 하나로 자동 실행되며 결�
 
 - **동시 신청에도 정원 초과 없음**: 마지막 한 자리에 두 명이 동시에 신청하면 한 명만 확정되고 한 명은 대기열로 갑니다. 분반 행 잠금(`FOR UPDATE`), 조건부 UPDATE, CHECK 제약조건으로 세 번 막습니다.
 - **학점 상한 write skew 방지**: 같은 학생이 두 분반에 동시에 신청하면 READ COMMITTED에서는 21학점까지 들어가지만, SERIALIZABLE에서는 18학점에서 멈춥니다. 직렬화 실패(40001)와 교착 상태(40P01)는 최대 3회 자동 재시도합니다.
-- **취소와 승급은 한 트랜잭션**: 수강을 취소하면 대기 1순위가 자동 승급됩니다. 중간에 오류가 나거나 서버가 강제 종료돼도 전체가 롤백됩니다.
+- **취소와 승급은 한 트랜잭션**: 수강을 취소하면 대기 순번대로 자격(학점 상한, 같은 과목 중복)을 확인해 승급 가능한 첫 번째 대기자를 자동 승급합니다. 중간에 오류가 나거나 서버가 강제 종료돼도 전체가 롤백됩니다.
 - **교착 상태 방지**: 두 학생이 분반을 맞바꿀 때 잠금 순서를 `section_id` 오름차순으로 고정합니다.
 - **인덱스 효과 측정**: 처리 이력 56만 행에서 기간별 집계가 Seq Scan 28.5ms에서 Bitmap Index Scan 7.3ms로 줄었습니다.
 - **로그인과 접근 제어**: BCrypt 비밀번호 해시, 만료 토큰, 역할별 권한 검사(컨트롤러 단위)를 적용했고 모든 SQL은 매개변수로 실행합니다.
@@ -144,7 +145,7 @@ curl -X POST $B/api/enrollments -H 'Content-Type: application/json' -H "Authoriz
 | 시나리오 | 서버 실행 설정 | 명령 | 기대 결과 |
 |---|---|---|---|
 | TEST-02 정상 신청 | 기본 | 위 curl 예시 | ENROLLED, 29/30 |
-| TEST-03 마지막 자리 동시 신청 | `APP_FAULT_DELAY_MS=1000` | `./scripts/concurrent.sh enroll 601 2026002931 2026002932` | 한 명 ENROLLED, 한 명 WAITLISTED(retries 1), 30/30 |
+| TEST-03 마지막 자리 동시 신청 | `APP_FAULT_DELAY_MS=1000` | `./scripts/concurrent.sh enroll 601 2026002931 2026002932` | 한 명 ENROLLED, 한 명 WAITLISTED, 30/30 (측정 때 retries 1) |
 | TEST-04 새치기 방지 | 기본 | `./scripts/concurrent.sh cancel-and-enroll 601 2026002901 2026002933` | 대기자 승급, 신규 학생은 대기 |
 | TEST-06 학점 write skew (비교) | `APP_DEMO_ISOLATION=READ_COMMITTED APP_FAULT_DELAY_MS=1000` | 15학점 학생으로 `./scripts/concurrent.sh enroll-two 2026002940 14 20` | 둘 다 성공 → 21학점 (이상 현상) |
 | TEST-06 학점 write skew | `APP_FAULT_DELAY_MS=1000` | 위와 같음 | 1건 성공, 1건 CREDIT_LIMIT_EXCEEDED(retries 1) → 18학점 |
