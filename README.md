@@ -46,7 +46,7 @@ java -jar waitclass.jar
 
 ## 시연한 상황별 실행 방법
 
-시연 영상에서 보여 준 네 가지 상황입니다. 각 상황 전에 `./scripts/reset-db.sh`로 초기화합니다. 단, 정상 실행(TEST-02) → 마지막 자리 동시 신청(TEST-03)은 중간 초기화 없이 이어서 실행합니다. 결과 확인은 `psql -f sql/check.sql`(정합성 점검, 0행이면 정상)로 합니다.
+시연 영상에서 보여 준 네 가지 상황입니다. 각 상황 전에 `./scripts/reset-db.sh`로 초기화합니다. 단, TEST-02 → TEST-03 → TEST-04는 중간 초기화 없이 순서대로 실행합니다(아래 시연 절차 참고). 결과 확인은 `psql -f sql/check.sql`(정합성 점검, 0행이면 정상)로 합니다.
 
 | 상황 | 서버 실행 | 실행 방법 | 확인할 결과 |
 |---|---|---|---|
@@ -148,12 +148,12 @@ curl -X POST $B/api/enrollments -H 'Content-Type: application/json' -H "Authoriz
 | TEST-03 마지막 자리 동시 신청 | `APP_FAULT_DELAY_MS=1000` | `./scripts/concurrent.sh enroll 601 2026002931 2026002932` | 한 명 ENROLLED, 한 명 WAITLISTED, 30/30 (측정 때 retries 1) |
 | TEST-04 새치기 방지 | 기본 | `./scripts/concurrent.sh cancel-and-enroll 601 2026002901 2026002933` | 대기자 승급, 신규 학생은 대기 |
 | TEST-06 학점 write skew (비교) | `APP_DEMO_ISOLATION=READ_COMMITTED APP_FAULT_DELAY_MS=1000` | 15학점 학생으로 `./scripts/concurrent.sh enroll-two 2026002940 14 20` | 둘 다 성공 → 21학점 (이상 현상) |
-| TEST-06 학점 write skew | `APP_FAULT_DELAY_MS=1000` | 위와 같음 | 1건 성공, 1건 CREDIT_LIMIT_EXCEEDED(retries 1) → 18학점 |
+| TEST-06 학점 write skew | `APP_FAULT_DELAY_MS=1000` | 위와 같음 | 1건 성공, 1건 CREDIT_LIMIT_EXCEEDED(측정 때 retries 1) → 18학점 |
 | TEST-09 승급 중 오류 | `APP_FAULT_PROMOTE=true` | 마감·대기 분반에서 취소 | 500 오류, 모든 행 수 그대로 |
 | TEST-10 실행 중 중단 | `APP_FAULT_DELAY_MS=5000` | 취소 요청 후 서버 강제 종료 | 변경 없음, `check.sql` 0행 |
 | TEST-11 동시 취소 | 기본 | `./scripts/concurrent.sh cancel-two <분반> <학번1> <학번2>` | 서로 다른 대기자 2명 승급 |
 | TEST-12 교착 상태 (비교) | `APP_DEMO_UNORDERED_LOCK=true APP_FAULT_DELAY_MS=1000` | `./scripts/concurrent.sh swap 4 304 2026002960 2026002961` | 한쪽 DEADLOCK(40P01) |
-| TEST-12 잠금 순서 고정 | `APP_FAULT_DELAY_MS=1000` | 위와 같음 | 둘 다 CHANGED(한쪽 retries 1) |
+| TEST-12 잠금 순서 고정 | `APP_FAULT_DELAY_MS=1000` | 위와 같음 | 둘 다 CHANGED(측정 때 한쪽 retries 1) |
 | TEST-15 실행 계획 | - | `psql -f sql/explain.sql` | 인덱스 있음: Index/Bitmap Scan, 없음: Seq Scan |
 | TEST-18~23 로그인·권한 | 기본 | `./scripts/run-tests.sh` | 401/403 응답, 해시 저장, 경로 변형 우회 차단, 만료 토큰 정리 |
 
