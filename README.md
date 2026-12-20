@@ -1,7 +1,74 @@
 # WaitClass
 
-PostgreSQL 기반 수강신청 정원·대기순번 관리와 취소 시 자동 승급 시스템입니다.
-동국대학교 데이터베이스 수업 텀프로젝트(1인)로 만들었습니다.
+PostgreSQL 기반 수강신청 시스템으로, 분반 정원과 대기순번을 관리하고 수강 취소 시 대기자를 자동으로 승급합니다.
+동시에 신청해도 정원과 학점 상한을 넘지 않고, 취소와 승급은 한 트랜잭션으로 함께 반영되거나 함께 롤백됩니다.
+동국대학교 데이터베이스체제 텀프로젝트(1인, 한혜담)입니다.
+
+- 시연 동영상: [Google Drive에서 보기](https://drive.google.com/file/d/1L1OdqKVn0kmtGgNoQatUq2G9uaGqxyRh/view?usp=sharing) (2분 15초)
+- 최종 보고서: [docs/WaitClass_report.pdf](docs/WaitClass_report.pdf) (LaTeX 원본 `docs/WaitClass_report.tex`)
+- 발표자료: [slides/WaitClass_slides.pdf](slides/WaitClass_slides.pdf)
+
+## 실행 환경
+
+| 항목 | 내용 |
+|---|---|
+| DBMS | PostgreSQL 16 (실습 서버 16.14에서 테스트) |
+| 언어 | Java 17 |
+| 프레임워크 | Spring Boot 3.3.5, Spring JDBC(`NamedParameterJdbcTemplate`), PostgreSQL JDBC 42.7, HikariCP(연결 풀 최대 5) |
+| 빌드 | Gradle Wrapper (`./gradlew`, 라이브러리 목록은 `build.gradle`) |
+| 기타 | bash, curl, psql (시연·테스트 스크립트) |
+
+## 실행 절차
+
+저장소 루트에서 아래 순서대로 실행합니다. DB 접속 정보는 코드에 없고 `.env`(저장소에 올리지 않음)로만 넘깁니다.
+
+```bash
+# 0. 접속 정보 파일 만들기: .env를 열어 PGUSER, PGDATABASE, PGPASSWORD, DB_URL, DB_USER, DB_PASSWORD를 채운다
+cp .env.example .env
+set -a; source .env; set +a
+
+# 1. 스키마 생성 (테이블 8개, 제약조건, 인덱스. 기존 테이블은 지우고 다시 만든다)
+psql -v ON_ERROR_STOP=1 -f sql/schema.sql
+
+# 2. 초기 데이터 입력 (가상 데이터: 학생 3,000 / 분반 601 / 수강 약 13,000 / 대기 약 400 / 이력 60,000)
+psql -v ON_ERROR_STOP=1 -f sql/seed.sql
+
+# 3. 접속 정보 확인 (응용 프로그램은 DB_URL, DB_USER, DB_PASSWORD 환경변수를 읽는다)
+echo "$DB_URL / $DB_USER / PORT=$PORT"
+
+# 4. 프로그램 빌드와 실행 → http://localhost:60517
+./gradlew bootJar && cp build/libs/waitclass.jar .
+java -jar waitclass.jar
+```
+
+1~2단계는 `./scripts/reset-db.sh` 한 번으로도 실행됩니다(시연 전 초기화에 사용). 브라우저에서 `http://localhost:60517`로 접속해 아래 시연용 계정으로 로그인합니다.
+
+## 시연한 상황별 실행 방법
+
+시연 영상에서 보여 준 네 가지 상황입니다. 각 상황 전에 `./scripts/reset-db.sh`로 초기화하고, 결과 확인은 `psql -f sql/check.sql`(정합성 점검, 0행이면 정상)로 합니다.
+
+| 상황 | 서버 실행 | 실행 방법 | 확인할 결과 |
+|---|---|---|---|
+| 정상 실행과 결과 검증 (TEST-02) | `java -jar waitclass.jar` | 화면: 학생 `2026002930`으로 로그인 → "데이터베이스" 검색 → 분반 601 신청. 또는 아래 [시연 절차](#시연-절차-test-id는-명세서-test-시트)의 curl 예시 | ENROLLED, 28/30 → 29/30, `check.sql` 0행 |
+| 동시 트랜잭션: 마지막 자리 (TEST-03) | `APP_FAULT_DELAY_MS=1000 java -jar waitclass.jar` | 정상 실행 후 이어서 `./scripts/concurrent.sh enroll 601 2026002931 2026002932` (또는 관리자 화면의 동시성 시연 도구) | 한 명 ENROLLED, 한 명 WAITLISTED(retries 1), 30/30 |
+| 동시 트랜잭션: 학점 write skew (TEST-06) | `APP_FAULT_DELAY_MS=1000 java -jar waitclass.jar` (비교: `APP_DEMO_ISOLATION=READ_COMMITTED` 추가) | 시연 도구의 "15학점 준비" 후 실행, 또는 [시연 절차](#시연-절차-test-id는-명세서-test-시트)의 TEST-06 | SERIALIZABLE 18학점(1건 거절) / READ COMMITTED 21학점 |
+| 잘못된 입력 (TEST-05, TEST-13) | `java -jar waitclass.jar` | 같은 분반 재신청, 다른 과목 분반으로 변경, `psql -c "UPDATE section SET capacity = 1 WHERE section_id = 601;"` | DUPLICATE_ENROLLMENT 등 오류, psql은 `ck_section_count` 위반, 데이터 변화 없음 |
+| 실행 중 중단과 롤백 (TEST-10) | 스크립트가 시연용 앱(포트 60518)을 따로 띄움 | `./scripts/demo-kill.sh` (취소 처리 중 커밋 전에 `kill -9`) | 취소 전후 DB 상태 같음, `check.sql` 0행 |
+
+TEST-01~23 전체는 `./scripts/run-tests.sh` 하나로 자동 실행되며 결과가 `results/test-results.txt`에 저장됩니다(23개 모두 통과).
+
+## 제출 문서
+
+| 파일 | 내용 |
+|---|---|
+| `docs/WaitClass_user-scenario.md` | 사용자 시나리오 SC-01~08, 유스케이스·시퀀스 다이어그램(Mermaid), 시스템 구조, 데이터 사전 |
+| `docs/WaitClass_erd.pdf` | ERD와 관계·제약조건 설명 |
+| `docs/WaitClass_spec.xlsx` | 요구사항·기능·함수·질의·테스트 명세 (Test 시트에 실제 결과, 통과 여부 기록) |
+| `docs/WaitClass_report.tex`, `docs/WaitClass_report.pdf` | 최종 보고서 (XeLaTeX, 그림 파일은 같은 `docs/` 폴더) |
+| `docs/openapi.yaml` | API 명세 (OpenAPI 3) |
+| `slides/WaitClass_slides.pdf` | 발표 슬라이드 |
+
+보고서는 `docs/` 폴더에서 `xelatex WaitClass_report.tex`를 두 번 실행하면 다시 만들어집니다(한글: kotex, Noto CJK 글꼴이 있으면 사용).
 
 ## 핵심
 
@@ -12,6 +79,7 @@ PostgreSQL 기반 수강신청 정원·대기순번 관리와 취소 시 자동 
 - **인덱스 효과 측정**: 처리 이력 56만 행에서 기간별 집계가 Seq Scan 28.5ms에서 Bitmap Index Scan 7.3ms로 줄었습니다.
 - **로그인과 접근 제어**: BCrypt 비밀번호 해시, 만료 토큰, 역할별 권한 검사(컨트롤러 단위)를 적용했고 모든 SQL은 매개변수로 실행합니다.
 - **자동 테스트 23개**: `scripts/run-tests.sh` 하나로 정상, 동시성, 롤백, 잘못된 입력, 성능, 권한 테스트를 돌리며 23개 모두 통과했습니다 (`results/test-results.txt`).
+
 
 ## 기술 스택
 
@@ -52,30 +120,10 @@ src/main/java/kr/dongguk/waitclass
 src/main/resources/static/index.html  웹 화면 (로그인 → 학생 화면 / 관리자 화면)
 src/main/resources/static/demo.html   동시성 시연 도구 (관리자로 로그인한 뒤 관리자 화면에서 열기)
 src/main/resources/static/api-docs.html  API 문서 (Swagger UI, openapi.yaml을 읽어 표시)
-docs/openapi.yaml     OpenAPI 3 API 명세
+docs/                 시나리오·ERD·명세서·보고서, openapi.yaml(API 명세)
+slides/               발표 슬라이드 PDF
+.env.example          접속 정보 형식 (비밀번호 자리는 비움)
 ```
-
-## 실행 방법
-
-PostgreSQL 16과 Java 17 이상이 필요합니다. DB 접속 정보는 환경 변수로만 넘깁니다.
-
-```bash
-export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=<DB 사용자> PGDATABASE=<DB 이름> PGPASSWORD='<DB 비밀번호>'
-./scripts/reset-db.sh                       # 스키마와 초기 데이터 생성
-
-export DB_URL=jdbc:postgresql://127.0.0.1:5432/<DB 이름> DB_USER=<DB 사용자> DB_PASSWORD="$PGPASSWORD"
-./gradlew bootRun                           # http://localhost:60517
-```
-
-포트를 바꾸려면 `PORT`, 토큰 유효 시간은 `APP_AUTH_TOKEN_TTL_SECONDS`(기본 7200초)로 설정합니다.
-
-## 전체 테스트 한 번에 실행
-
-```bash
-./scripts/run-tests.sh             # 포트 60518에서 설정을 바꿔 가며 서버를 직접 켜고 끈다 (약 2분)
-```
-
-TEST-01~23을 순서대로 실행하고 각 항목의 PASS/FAIL과 실제 결과를 출력한다. 끝나면 DB를 초기 상태로 되돌린다.
 
 ## 시연 절차 (TEST ID는 명세서 Test 시트)
 
@@ -134,7 +182,3 @@ TEST-12는 학생 2026002960이 분반 4, 2026002961이 분반 304에 먼저 신
 | `GET /api/admin/sections/{id}/detail` | 관리자 | 분반 상세 (대기자 학번·처리 이력, 시연 도구용) |
 
 오류 응답: 로그인 안 함·토큰 만료 401(`UNAUTHORIZED`, `TOKEN_EXPIRED`), 아이디·비밀번호 불일치 401(`INVALID_CREDENTIALS`), 다른 학생 학번 사용·역할 불일치 403(`FORBIDDEN`).
-
-## 발표 자료
-- 발표 슬라이드: [docs/presentation/WaitClass_slides.pdf](docs/presentation/WaitClass_slides.pdf)
-- 시연 영상 (2분 15초): [docs/presentation/WaitClass_demo.mp4](docs/presentation/WaitClass_demo.mp4)

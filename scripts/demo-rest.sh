@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # TEST-09, 10, 11, 12를 한 번에 실행한다. 설정을 바꿔 가며 별도 포트(기본 60518)에서 서버를 직접 켜고 끈다.
-# 사용: source ~/wc.env && ./scripts/demo-rest.sh
+# 사용: set -a; source .env; set +a; ./scripts/demo-rest.sh
 set -u
 cd "$(dirname "$0")/.."
-: "${DB_URL:?먼저 source ~/wc.env 를 실행하세요}"
+: "${DB_URL:?먼저 접속 정보를 불러오세요: set -a; source .env; set +a}"
 PORT2="${DEMO_PORT:-60518}"
 export BASE="http://localhost:$PORT2"
 LOG="/tmp/waitclass-demo-$(id -un).log"
@@ -18,7 +18,7 @@ start() {   # start [ENV=VAL ...]
   for _ in $(seq 1 80); do curl -s -o /dev/null "$BASE/api/sections?size=1" && return 0; sleep 0.5; done
   echo "서버 시작 실패 (포트 $PORT2 사용 중이면 DEMO_PORT=60519 로 다시 실행)"; tail -5 "$LOG"; exit 1
 }
-reset() { ./scripts/reset-db.sh > /dev/null 2>&1 || { echo "DB 초기화 실패: source ~/wc.env 와 DB 접속 정보를 확인하세요"; exit 1; }; }
+reset() { ./scripts/reset-db.sh > /dev/null 2>&1 || { echo "DB 초기화 실패: .env의 DB 접속 정보를 확인하세요"; exit 1; }; }
 q() { psql -tA -c "$1"; }
 state() { q "SELECT '인원 ' || (SELECT enrolled_count FROM section WHERE section_id=$1) || ' / 수강행 ' || (SELECT count(*) FROM enrollment WHERE section_id=$1) || ' / 대기행 ' || (SELECT count(*) FROM waitlist WHERE section_id=$1) || ' / 이력행 ' || (SELECT count(*) FROM enrollment_log)"; }
 check() { local out; out=$(psql -tA -v ON_ERROR_STOP=1 -f sql/check.sql) || { echo "  정합성 점검 실행 실패"; exit 1; }; local n; n=$(printf "%s" "$out" | grep -c . || true); if [ "$n" = 0 ]; then echo "  정합성 점검(check.sql): 0행 → 정상"; else echo "  정합성 점검: 위반 $n행"; fi; }

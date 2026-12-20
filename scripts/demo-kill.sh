@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # 실행 중 중단 시연: 취소 처리 도중 서버를 kill -9로 강제 종료하고, 커밋 전 변경이 모두 롤백되는지 확인한다.
 # 운영 중인 앱(60517)은 건드리지 않고, 시연용 포트(기본 60518)에 앱을 하나 더 띄워서 그 앱만 종료한다.
-#   사용: source ~/wc.env && ./scripts/demo-kill.sh
+#   사용: set -a; source .env; set +a; ./scripts/demo-kill.sh
 set -u
 cd "$(dirname "$0")/.."
-: "${DB_URL:?먼저 source ~/wc.env 를 실행하세요}"
+: "${DB_URL:?먼저 접속 정보를 불러오세요: set -a; source .env; set +a}"
 PORT2="${DEMO_PORT:-60518}"
 B="http://localhost:$PORT2"
 LOG="/tmp/waitclass-demo-kill-$(id -un).log"

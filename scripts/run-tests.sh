@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # 명세서 Test 시트의 TEST-01~23을 순서대로 실행하고 PASS/FAIL과 실제 결과를 출력한다.
 # 설정을 바꿔 가며 별도 포트(기본 60518)에서 서버를 직접 켜고 끈다. 결과는 results/test-results.txt에도 저장된다.
-# 사용: source ~/wc.env && ./scripts/run-tests.sh
+# 사용: set -a; source .env; set +a; ./scripts/run-tests.sh
 set -u
 cd "$(dirname "$0")/.."
-: "${DB_URL:?먼저 source ~/wc.env 를 실행하세요}"
+: "${DB_URL:?먼저 접속 정보를 불러오세요: set -a; source .env; set +a}"
 PORT2="${DEMO_PORT:-60518}"
 B="http://localhost:$PORT2"
 PW="${DEMO_PASSWORD:-pass1234}"
